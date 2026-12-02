@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark" data-channel="stable">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>命令、路由与环境变量字典｜Hacos</title>
+  <meta name="description" content="Hacos 交互式命令与路由参考手册：实时检索 hacos CLI、hacosd、hacos-desktop、hacos-hub、hacos-review、cargo x、HTTP/SSE/UDS 端点与全量环境变量。">
+  <meta name="theme-color" content="#0234C0">
+  <meta name="color-scheme" content="dark light">
+  <link rel="manifest" href="site.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="styles.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "eliscript/platform/browser": "https://unpkg.com/eliscript@0.1.4/platform/browser.mjs",
+        "eliscript/": "https://unpkg.com/eliscript@0.1.4/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳到主要内容</a>
+
+  <header class="site-header">
+    <div class="shell nav-bar">
+      <a class="brand" href="../index.html" aria-label="返回 Hacos 首页">
+        <img class="brand-mark logo-light" src="assets/logo.svg" alt="" width="32" height="32">
+        <img class="brand-mark logo-dark" src="assets/logo-dark.svg" alt="" width="32" height="32">
+        <span class="brand-name">Hacos</span>
+        <span class="brand-ver">v0.0.1</span>
+      </a>
+
+      <nav class="site-nav" id="site-navigation" aria-label="主导航" data-navigation data-open="false">
+        <a href="../index.html">概览</a>
+        <a href="guide.html">使用手册</a>
+        <a href="commands.html" aria-current="page">命令与路由</a>
+        <a href="architecture.html">架构与安全</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button type="button" class="ctrl-btn" data-channel-toggle data-eli-control disabled>
+          <span class="ctrl-dot" aria-hidden="true"></span>
+          <span data-channel-toggle-label>Stable #0234C0</span>
+        </button>
+        <button type="button" class="ctrl-btn" data-theme-toggle data-eli-control disabled>浅色模式</button>
+        <a class="nav-github" href="https://github.com/liuchong/Hacos" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        <button type="button" class="menu-toggle" aria-label="展开导航菜单" aria-expanded="false" aria-controls="site-navigation" data-menu-toggle data-eli-control disabled>☰</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="page-hero">
+      <div class="shell">
+        <p class="eyebrow">第 2 &amp; 3 章交互字典 · 实时检索</p>
+        <h1>完整命令、HTTP/UDS 路由与环境变量字典</h1>
+        <p>按程序分组过滤或按 <kbd>/</kbd> 键即时搜索全部 6 个二进制命令、<code>hacosd</code> / <code>hacos-hub</code> 路由、<code>ratatui</code> TUI 快捷键与环境变量（由 Eliscript <code>site.eli</code> 在浏览器实时过滤）。</p>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="cmd-filter-title">
+      <div class="shell" data-filter-group>
+        <div class="section-head">
+          <div>
+            <span class="section-kicker">交互式命令速查与全量字典</span>
+            <h2 id="cmd-filter-title">CLI、守护进程、桌面、Hub、审查与构建任务</h2>
+          </div>
+          <a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/guide/03-command-and-config-reference.md" target="_blank" rel="noopener noreferrer">打开第 3 章完整 Markdown ↗</a>
+        </div>
+
+        <div class="filter-bar">
+          <div class="tab-list" style="margin-bottom:0;" role="group" aria-label="按程序分类筛选">
+            <button type="button" class="chip-btn" data-filter-btn="all" aria-pressed="true" data-eli-control disabled>全部</button>
+            <button type="button" class="chip-btn" data-filter-btn="cli" aria-pressed="false" data-eli-control disabled>hacos CLI</button>
+            <button type="button" class="chip-btn" data-filter-btn="daemon" aria-pressed="false" data-eli-control disabled>hacosd</button>
+            <button type="button" class="chip-btn" data-filter-btn="mesh" aria-pressed="false" data-eli-control disabled>Mesh &amp; MCP</button>
+            <button type="button" class="chip-btn" data-filter-btn="desktop" aria-pressed="false" data-eli-control disabled>桌面 &amp; 隧道</button>
+            <button type="button" class="chip-btn" data-filter-btn="cloud" aria-pressed="false" data-eli-control disabled>Hub &amp; Review</button>
+            <button type="button" class="chip-btn" data-filter-btn="build" aria-pressed="false" data-eli-control disabled>cargo x</button>
+          </div>
+          <div class="search-wrap">
+            <input type="search" class="search-input" placeholder="输入关键词过滤命令、参数或用途…" aria-label="搜索命令" data-filter-search data-eli-control disabled>
+            <kbd class="search-kbd">/</kbd>
+          </div>
+          <span class="filter-meta" data-filter-count>显示 20 / 20 项</span>
+        </div>
+
+        <div class="cmd-list">
+          <article class="cmd-row" data-filter-item data-filter-cat="cli" data-filter-keywords="tui ratatui 终端 交互 附着">
+            <div>
+              <div class="cmd-head"><span class="badge badge--accent">hacos CLI</span><strong>启动或附着交互式 ratatui 工作台</strong></div>
+              <code class="cmd-code" id="c-tui">hacos   # 或 hacos tui --session &lt;ID&gt; / hacos attach http://127.0.0.1:4096</code>
+              <p class="cmd-desc">自动按 <code>--attach</code> → <code>--url</code>/<code>HACOS_DAEMON_URL</code> → <code>--socket</code> → <code>daemon.json</code> → <code>127.0.0.1:4096</code> 顺序附着。</p>
+            </div>
+            <button type="button" class="copy-btn" data-copy-target="#c-tui" data-eli-control disabled>复制</button>
+          </article>
+
+          <article class="cmd-row" data-filter-item data-filter-cat="cli" data-filter-keywords="run plan build review reviewer builder 只读 规划">
+            <div>
+              <div class="cmd-head"><span class="badge badge--accent">hacos CLI</span><strong>单轮非交互执行（支持 5 种角色与 3 种模式）</strong></div>
+              <code class="cmd-code" id="c-run">hacos run "梳理鉴权边界" --workspace . --role reviewer --mode plan</code>
+              <p class="cmd-desc">内置角色：<code>builder</code>/<code>planner</code>/<code>reviewer</code>/<code>analyst</code>/<code>coordinator</code>；模式：<code>build</code>（默认）/<code>plan</code>/<code>review</code>。加 <code>--json</code> 输出结构化结果。</p>
+            </div>
+            <button type="button" class="copy-btn" data-copy-target="#c-run" data-eli-control disabled>复制</button>
+          </article>
+
+          <article class="cmd-row" data-filter-item data-filter-cat="cli" data-filter-keywords="session list show create export abort 会话">
+            <div>
+              <div class="cmd-head"><span class="badge badge--accent">hacos CLI</span><strong>会话创建、查询、导出与中止</strong></div>
+              <code class="cmd-code" id="c-session">hacos session create --workspace . --title "Auth Audit" --role reviewer --mode plan
+hacos session list | show &lt;ID&gt; | export &lt;ID&gt; | abort &lt;ID&gt;</code>
+              <p class="cmd-desc">管理本地持久化工作区会话与完整 JSON 转录归档。</p>
+            </div>
+            <button type="button" class="copy-btn" data-copy-target="#c-session" data-eli-control disabled>复制</button>
+          </article>
+
+          <article class="cmd-row" data-filter-item data-filter-cat="cli" data-filter-keywords="auth login logout list provider openai anthropic google models">
+            <div>
+              <div class="cmd-head"><span class="badge badge--accent">hacos CLI</span><strong>凭据档案、模型目录与内置角色查询</strong></div>
+              <code class="cmd-code" id="c-auth">hacos auth login --provider openai --token "$KEY" --label work
+hacos auth list && hacos models && hacos agent roles</code>
+              <p class="cmd-desc">以 <code>0600</code> 权限写入 <code>$HACOS_HOME/auth.json</code>；<code>auth list</code> 脱敏展示，绝不回显明文密钥。</p>
+            </div>
+            <button type="button" class="copy-btn" data-copy-target="#c-auth" data-eli-control disabled>复制</button>
+          </article>
+
+          <article class="cmd-row" data-filter-item data-filter-cat="cli" data-filter-keywords="skill install status uninstall upgrade 版本">
+            <div>
+              <div class="cmd-head"><span class="badge badge--accent">hacos CLI</span><strong>声明式 Skill 管理与版本检查</strong></div>
+              <code class="cmd-code" id="c-skill">hacos skill install --all && hacos skill status && hacos upgrade --check</code>
+              <p class="cmd-desc">安装内置 <code>hacos-mesh</code> Skill（默认 <code>.agents/skills</code>，<code>--all</code> 覆及 5 类目录，仅管理己方软链）；<code>upgrade --check</code> 报告 <code>0.0.1</code>。</p>
+            </div>
+            <button type="button" class="copy-btn" data-copy-target="#c-skill" data-eli-control disabled>复制</button>
+          </article>
+
+          <article class="cmd-row" data-filter-item data-filter-cat="daemon" data-filter-keywords="hacosd check-init listen daemon 守护进程 wal uds">
+            <div>
+              <div class="cmd-head"><span class="badge badge--ok">hacosd</span><strong>冷启预检与前台启动本地守护进程</strong></div>
+              <code class="cmd-code" id="c-hacosd">hacosd --check-init
+hacosd --listen 127.0.0.1:4096</code>
+              <p class="cmd-desc"><code>--check-init</code> 初始化 17 表 <code>mesh.sqlite</code> 与 2 套开场模板后退出；启动后写入 <code>state/daemon.json</code> 并监听 6 组 <code>0600</code> UDS。</p>
+            </div>
+            <button type="button" class="copy-btn" data-copy-target="#c-hacosd" data-eli-control disabled>复制</button>
+          </article>
+
+          <article class="cmd-row" data-filter-item data-filter-cat="daemon" data-filter-keywords="service daemon install status uninstall 常驻 服务">
+            <div>
+              <div class="cmd-head"><span class="badge badge--ok">hacosd</span><strong>安装、检查与卸载系统常驻守护进程</strong></div>
+              <code class="cmd-code" id="c-svc">hacos service daemon install --binary hacosd
+hacos service daemon status | uninstall</code>
+              <p class="cmd-desc">让 <code>hacosd</code> 独立于桌面窗口生命周期在后台常驻运行。</p>
+            </div>
+            <button type="button" class="copy-btn" data-copy-target="#c-svc" data-eli-control disabled>复制</button>
+          </article>
+
+          <article class="cmd-row" data-filter-item data-filter-cat="mesh" data-filter-keywords="mesh status discover topology sub rules gepo">
+            <div>
+              <div class="cmd-head"><span class="badge">Control Mesh</span><strong>状态探活、外部实例发现、拓扑与规则查询</strong></div>
+              <code class="cmd-code" id="c-mesh-info">hacos mesh status && hacos mesh discover && hacos mesh topology
+hacos mesh sub && hacos mesh rules --target-key &lt;KEY&gt;</code>
+              <p class="cmd-desc">默认通过 <code>$HACOS_HOME/state/mesh.sock</code> 调用 GEPO 0.2 控制面。</p>
+            </div>
+            <button type="button" class="copy-btn" data-copy-target="#c-mesh-info" data-eli-control disabled>复制</button>
+          </article>
+
+          <article class="cmd-row" data-filter-item data-filter-cat="mesh" data-filter-keywords="mesh send busy-policy queue read reply complete delivery">
+            <div>
+              <div class="cmd-head"><span class="badge">Control Mesh</span><strong>安全排队发送、读取上下文、原路回发与完成投递</strong></div>
+              <code class="cmd-code" id="c-mesh-send">hacos mesh send --instance-id &lt;ID&gt; --session-id &lt;SID&gt; --text "补充单测" --busy-policy queue
+hacos mesh read --conversation-id &lt;CID&gt; --limit 20
+hacos mesh reply --reply-context-id &lt;RID&gt; --text "已修复" && hacos mesh complete --delivery-id &lt;DID&gt;</code>
+              <p class="cmd-desc">忙碌时自动排队防撞车，按原连接原身份回发并释放共享 <code>Working</code> 回执租约。</p>
+            </div>
+            <button type="button" class="copy-btn" data-copy-target="#c-mesh-send" data-eli-control disabled>复制</button>
+          </article>
+
+          <article class="cmd-row" data-filter-item data-filter-cat="mesh" data-filter-keywords="mcp serve collab stdio json-rpc">
+            <div>
+              <div class="cmd-head"><span class="badge">MCP &amp; Collab</span><strong>启动 stdio MCP Server 与 Collab JSON 直调</strong></div>
+              <code class="cmd-code" id="c-mcp">hacos mcp serve
+hacos collab --request-json '{"type":"status"}'</code>
+              <p class="cmd-desc">供外部 AI 工具经 stdio JSON-RPC 2.0 直接接入 Hacos 本地工作台与协作面。</p>
+            </div>
+            <button type="button" class="copy-btn" data-copy-target="#c-mcp" data-eli-control disabled>复制</button>
+          </article>
+
+          <article class="cmd-row" data-filter-item data-filter-cat="desktop" data-filter-keywords="desktop stable beta nightly headless-check 桌面 通道">
+            <div>
+              <div class="cmd-head"><span class="badge badge--accent">hacos-desktop</span><strong>三通道桌面启动与无头预检</strong></div>
+              <code class="cmd-code" id="c-desk">bun run dev:desktop   # 或 :beta / :nightly
+cargo run --offline --locked -p hacos-desktop -- --headless-check --channel nightly</code>
+              <p class="cmd-desc">环境变量 <code>HACOS_CHANNEL</code> 优先于 <code>--channel</code>；<code>--ui-url</code> 默认 <code>http://127.0.0.1:4173</code>。</p>
+            </div>
+            <button type="button" class="copy-btn" data-copy-target="#c-desk" data-eli-control disabled>复制</button>
+          </article>
+
+          <article class="cmd-row" data-filter-item data-filter-cat="desktop" data-filter-keywords="pair tunnel run ensure public-url remote qrcode 手机 移动端">
+            <div>
+              <div class="cmd-head"><span class="badge badge--accent">Tunnel &amp; Pair</span><strong>反向隧道建立与移动端配对二维码</strong></div>
+              <code class="cmd-code" id="c-tunnel">hacos tunnel run --route my-mac --target http://127.0.0.1:4096 --hub-url https://collab.example.com --token "$TUNNEL_TOKEN"
+hacos pair --url http://&lt;lan-ip&gt;:4096   # 或 hacos pair --remote --route my-mac</code>
+              <p class="cmd-desc">输出 <code>hacos://pair?...</code> URI 与 ASCII 二维码；另提供 <code>tunnel ensure</code> 与 <code>tunnel public-url --route &lt;ID&gt;</code>。</p>
+            </div>
+            <button type="button" class="copy-btn" data-copy-target="#c-tunnel" data-eli-control disabled>复制</button>
+          </article>
+
+          <article class="cmd-row" data-filter-item data-filter-cat="cloud" data-filter-keywords="hacos-hub server collab caddy systemd 15s 租约">
+            <div>
+              <div class="cmd-head"><span class="badge badge--warn">hacos-hub</span><strong>启动自托管开放协作与隧道中枢</strong></div>
+              <code class="cmd-code" id="c-hub">COLLAB_BIND_ADDR=127.0.0.1:8080 COLLAB_DB_PATH=/var/lib/hacos-hub/hacos-hub.db \
+  COLLAB_PUBLIC_URL=https://collab.example.com hacos-hub</code>
+              <p class="cmd-desc">内置每 15 秒租约回收器；设置 <code>HACOS_SERVER_SETTINGS</code> 时挂载 Vault、KB OAuth 与云端运行时路由。</p>
+            </div>
+            <button type="button" class="copy-btn" data-copy-target="#c-hub" data-eli-control disabled>复制</button>
+          </article>
+
+          <article class="cmd-row" data-filter-item data-filter-cat="cloud" data-filter-keywords="hacos-review review apply-patch github pr 审查 补丁">
+            <div>
+              <div class="cmd-head"><span class="badge badge--warn">hacos-review</span><strong>零执行 PR 只读审查与 L1 补丁应用</strong></div>
+              <code class="cmd-code" id="c-review">hacos-review review --repo-dir . --owner acme --repo service --pr-number 42 --db-path ./review.sqlite --model gpt-5 --publish
+hacos-review apply-patch --workspace . --patch-file ./fix.patch --max-changed-files 8 --max-removed-files 0</code>
+              <p class="cmd-desc">需 <code>REVIEW_MODEL_API_KEY</code> 与 <code>GITHUB_APP_PRIVATE_KEY_PEM</code>（或 <code>--private-key-pem</code>）。</p>
+            </div>
+            <button type="button" class="copy-btn" data-copy-target="#c-review" data-eli-control disabled>复制</button>
+          </article>
+
+          <article class="cmd-row" data-filter-item data-filter-cat="build" data-filter-keywords="cargo x ci clippy test-rust test-ui 离线 门禁">
+            <div>
+              <div class="cmd-head"><span class="badge badge--ok">cargo x</span><strong>全量前后端离线 CI 流水线</strong></div>
+              <code class="cmd-code" id="c-ci">cargo fetch --locked && cargo x --no-auto ui-install
+CARGO_BUILD_JOBS=4 cargo --offline x --no-auto ci</code>
+              <p class="cmd-desc">串联 <code>clippy</code> → <code>test-rust</code> → <code>elide-build</code> → <code>lint</code> → <code>test-ui</code> → 三端构建 → <code>check-prepush-strict</code>。</p>
+            </div>
+            <button type="button" class="copy-btn" data-copy-target="#c-ci" data-eli-control disabled>复制</button>
+          </article>
+
+          <article class="cmd-row" data-filter-item data-filter-cat="build" data-filter-keywords="codegen brand-assets extract-locales package pack 打包 生成">
+            <div>
+              <div class="cmd-head"><span class="badge badge--ok">cargo x</span><strong>Schema 代码生成、品牌资产校验与 5 二进制发布打包</strong></div>
+              <code class="cmd-code" id="c-gen">cargo --offline x codegen-check && cargo --offline x brand-assets-check
+cargo --offline x package   # 产出至 target/brand-dist/</code>
+              <p class="cmd-desc">另提供 <code>extract-locales</code> 同步 9 种语言 JSON，以及短别名 <code>cargo x t</code> / <code>c</code> / <code>l</code>。</p>
+            </div>
+            <button type="button" class="copy-btn" data-copy-target="#c-gen" data-eli-control disabled>复制</button>
+          </article>
+        </div>
+
+        <p class="empty-state" data-filter-empty hidden>没有匹配当前条件的命令，请清除关键词或切换为「全部」。</p>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="routes-title">
+      <div class="shell" data-filter-group>
+        <div class="section-head">
+          <div>
+            <span class="section-kicker">HTTP · SSE · WebSocket · UDS · Deep Links</span>
+            <h2 id="routes-title">协议端点与环境变量实时检索</h2>
+          </div>
+          <p class="section-desc">逐行核对自 <code>apps/hacosd</code>、<code>fabric/control-mesh</code>、<code>apps/hacos-server</code> 与 <code>apps/hacos-desktop</code>。</p>
+        </div>
+
+        <div class="filter-bar">
+          <div class="tab-list" style="margin-bottom:0;" role="group" aria-label="按协议类别筛选">
+            <button type="button" class="chip-btn" data-filter-btn="all" aria-pressed="true" data-eli-control disabled>全部</button>
+            <button type="button" class="chip-btn" data-filter-btn="hacosd" aria-pressed="false" data-eli-control disabled>hacosd HTTP/SSE</button>
+            <button type="button" class="chip-btn" data-filter-btn="hub" aria-pressed="false" data-eli-control disabled>hacos-hub</button>
+            <button type="button" class="chip-btn" data-filter-btn="deeplink" aria-pressed="false" data-eli-control disabled>hacos:// 深链</button>
+            <button type="button" class="chip-btn" data-filter-btn="env" aria-pressed="false" data-eli-control disabled>环境变量</button>
+          </div>
+          <div class="search-wrap">
+            <input type="search" class="search-input" placeholder="过滤路径或环境变量名（如 /api/v1、HACOS_、COLLAB_）…" aria-label="搜索路由和环境变量" data-filter-search data-eli-control disabled>
+          </div>
+          <span class="filter-meta" data-filter-count>显示 18 / 18 项</span>
+        </div>
+
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>分类</th><th>路径 / 变量 / 深链</th><th>默认值与契约说明</th></tr>
+            </thead>
+            <tbody>
+              <tr data-filter-item data-filter-cat="hacosd" data-filter-keywords="sessions prompt abort permissions questions"><td><span class="badge badge--ok">hacosd</span></td><td><code>/api/v1/sessions</code> · <code>/{id}/prompt</code> · <code>/{id}/abort</code> · <code>/permissions/{pid}/reply</code> · <code>/questions/{qid}/reply</code></td><td>工作区会话管理、回合执行、安全中止及 R1–R5 权限与澄清回复</td></tr>
+              <tr data-filter-item data-filter-cat="hacosd" data-filter-keywords="workspaces reader preview pty ws write resize"><td><span class="badge badge--ok">hacosd</span></td><td><code>/api/v1/workspaces</code> · <code>/api/v1/reader/preview</code> · <code>/api/v1/pty/{id}/{write,resize,ws}</code></td><td>登记 Git/非 Git 目录、12 类只读文件预览（支持 <code>offset</code>/<code>limit</code>）与托管 PTY</td></tr>
+              <tr data-filter-item data-filter-cat="hacosd" data-filter-keywords="events sse uds im collab rooms rpc"><td><span class="badge badge--ok">hacosd</span></td><td><code>GET /api/v1/events</code> · <code>POST /api/v1/uds/{channel}</code> · <code>/api/{im/request,collab/rpc,rooms/rpc}</code></td><td>单调游标权威 SSE 流、6 组 UDS 通道调度桥及 IM/Collab/Rooms RPC</td></tr>
+              <tr data-filter-item data-filter-cat="hacosd" data-filter-keywords="gepo mesh mcp ws events lark"><td><span class="badge badge--ok">hacosd</span></td><td><code>/.well-known/gepo</code> · <code>/mesh/{op}</code> · <code>/mcp</code> · <code>/api/mesh/ws</code> · <code>/api/{collab,lark,rooms}/events</code></td><td>合并的 Control Mesh GEPO 0.2 自发现、HTTP/SSE MCP 与分主题实时事件流</td></tr>
+              <tr data-filter-item data-filter-cat="hub" data-filter-keywords="tunnel node ws nodes dispatch action route_id"><td><span class="badge badge--warn">hacos-hub</span></td><td><code>/ws</code> · <code>/tunnel/node/ws</code> · <code>/tunnel/nodes</code> · <code>/tunnel/im/{dispatch,action}</code> · <code>/t/{route_id}/*</code></td><td>协作 WS、反向隧道节点注册、跨网 IM 指令派发与透明代理前缀</td></tr>
+              <tr data-filter-item data-filter-cat="hub" data-filter-keywords="view processes handoffs gepo"><td><span class="badge badge--warn">hacos-hub</span></td><td><code>/view/processes/{id}</code> · <code>/view/handoffs/{id}</code> · <code>/.well-known/gepo</code></td><td>只读过程与交接 HTML 预览页与 GEPO 0.2 根契约</td></tr>
+              <tr data-filter-item data-filter-cat="hub" data-filter-keywords="runtime webhooks rooms personal schedules oauth knowledge settings"><td><span class="badge badge--warn">hacos-hub</span></td><td><code>/webhooks/{channel}</code> · <code>/runtime/{session}/*</code> · <code>/rooms*</code> · <code>/personal/*</code> · <code>/schedules</code> · <code>/oauth/{provider}/start</code></td><td>设置 <code>HACOS_SERVER_SETTINGS</code> 时挂载的云端扩展运行时与 KB OAuth 路由</td></tr>
+              <tr data-filter-item data-filter-cat="deeplink" data-filter-keywords="session im pair approval share deeplink"><td><span class="badge badge--accent">hacos://</span></td><td><code>hacos://session/{id}</code> · <code>hacos://im/{ch}/{cid}</code> · <code>hacos://pair?...</code> · <code>hacos://approval/{rid}</code> · <code>hacos://share?...</code></td><td>映射为 <code>/sessions/{id}</code>、<code>/im/{ch}/{cid}</code>（默认 <code>lark</code>）、<code>/pair</code>、<code>/approvals/{rid}</code> 与 <code>/share</code></td></tr>
+              <tr data-filter-item data-filter-cat="env" data-filter-keywords="HACOS_HOME HACOS_CHANNEL HACOSD_BIN"><td><span class="badge">ENV</span></td><td><code>HACOS_HOME</code> · <code>HACOS_CHANNEL</code> · <code>HACOSD_BIN</code></td><td>数据目录（默认 <code>~/.hacos</code>）、桌面通道（优先于 <code>--channel</code>）与守护进程二进制路径</td></tr>
+              <tr data-filter-item data-filter-cat="env" data-filter-keywords="HACOS_DAEMON_URL HACOS_DAEMON_TOKEN HACOS_CORS_ORIGINS"><td><span class="badge">ENV</span></td><td><code>HACOS_DAEMON_URL</code> · <code>HACOS_DAEMON_TOKEN</code> · <code>HACOS_CORS_ORIGINS</code></td><td>守护进程地址、访问口令与逗号分隔的额外允许跨域 Origin 白名单</td></tr>
+              <tr data-filter-item data-filter-cat="env" data-filter-keywords="HACOS_HUB_URL HACOS_HUB_TOKEN HACOS_COLLAB_CONFIG_PATH"><td><span class="badge">ENV</span></td><td><code>HACOS_HUB_URL</code> · <code>HACOS_HUB_TOKEN</code> · <code>HACOS_COLLAB_CONFIG_PATH</code></td><td>远端协作中枢连接参数与协作配置文件路径覆写</td></tr>
+              <tr data-filter-item data-filter-cat="env" data-filter-keywords="HACOS_TUNNEL_HUB_URL HACOS_TUNNEL_TOKEN HACOS_TUNNEL_TARGET_AUTH"><td><span class="badge">ENV</span></td><td><code>HACOS_TUNNEL_HUB_URL</code> · <code>HACOS_TUNNEL_TOKEN</code> · <code>HACOS_TUNNEL_TARGET_AUTH</code></td><td>反向隧道中枢地址、鉴权 Token 与目标服务 Basic Auth</td></tr>
+              <tr data-filter-item data-filter-cat="env" data-filter-keywords="HACOS_CODEX_BIN HACOS_CLAUDE_BIN HACOS_PI_BIN HACOS_AGY_BIN"><td><span class="badge">ENV</span></td><td><code>HACOS_{CODEX,CLAUDE,PI,AGY}_BIN</code></td><td>覆写 Shared Rooms 探测本机外部执行器的可执行文件名或路径</td></tr>
+              <tr data-filter-item data-filter-cat="env" data-filter-keywords="LARK_SHARED_WEBHOOK_APP_ID HACOS_CALLER HACOS_REQUIRE_UI"><td><span class="badge">ENV</span></td><td><code>LARK_SHARED_WEBHOOK_APP_ID</code> · <code>HACOS_CALLER</code> · <code>HACOS_REQUIRE_UI</code></td><td>飞书共享 Webhook 应用 ID、VS Code 调用来源标记与严苛前端校验开关（<code>1</code>）</td></tr>
+              <tr data-filter-item data-filter-cat="env" data-filter-keywords="COLLAB_BIND_ADDR COLLAB_DB_PATH COLLAB_BOOTSTRAP_TOKEN COLLAB_PUBLIC_URL HACOS_SERVER_SETTINGS"><td><span class="badge">ENV</span></td><td><code>COLLAB_{BIND_ADDR,DB_PATH,BOOTSTRAP_TOKEN,PUBLIC_URL}</code> · <code>HACOS_SERVER_SETTINGS</code></td><td><code>hacos-hub</code> 监听地址（默认 <code>127.0.0.1:8080</code>）、SQLite（<code>data/hacos-hub.db</code>）、引导口令与扩展配置</td></tr>
+              <tr data-filter-item data-filter-cat="env" data-filter-keywords="REVIEW_MODEL_API_KEY GITHUB_APP_PRIVATE_KEY_PEM OTEL RUST_LOG"><td><span class="badge">ENV</span></td><td><code>REVIEW_MODEL_API_KEY</code> · <code>GITHUB_APP_PRIVATE_KEY_PEM</code> · <code>OTEL_EXPORTER_OTLP_*</code> · <code>RUST_LOG</code></td><td>PR 审查必填凭据、OpenTelemetry HTTP Trace 上报与 <code>tracing</code> 日志过滤</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="empty-state" data-filter-empty hidden>没有匹配的路由或环境变量。</p>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="tui-exit-title">
+      <div class="shell grid-2">
+        <div class="card">
+          <div class="card-num"><span>ratatui TUI</span><span>apps/hacos-cli/src/tui/keybinds.rs</span></div>
+          <h3 id="tui-exit-title">终端工作台快捷键</h3>
+          <div class="data-table-wrap">
+            <table class="data-table">
+              <tbody>
+                <tr><td><code>Ctrl+C</code> / <code>Ctrl+Q</code></td><td>退出 TUI（后台 <code>hacosd</code> 保持存活）</td></tr>
+                <tr><td><code>Tab</code> / <code>Shift+Tab</code></td><td>切换焦点区 / 循环切换工作模式</td></tr>
+                <tr><td><code>Ctrl+D</code></td><td>展开或折叠右侧 Diff 预览面板</td></tr>
+                <tr><td><code>PageUp</code> / <code>PageDown</code></td><td>上下滚动消息流 5 行</td></tr>
+                <tr><td><code>Alt+Up</code> / <code>Alt+Down</code></td><td>切换上一条 / 下一条会话</td></tr>
+                <tr><td><code>a</code> / <code>s</code> / <code>d</code> / <code>Esc</code></td><td>审批弹窗：批准本次 / 本会话允许 / 拒绝</td></tr>
+                <tr><td><code>Up</code>(<code>k</code>) / <code>Down</code>(<code>j</code>) / <code>Enter</code></td><td>Question 选择弹窗上下导航与确认</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-num"><span>退出码与本地配置</span><span>契约边界</span></div>
+          <h3>退出码契约与 9 种内置语言包</h3>
+          <ul class="bullet-list">
+            <li><strong>退出码 <code>0</code></strong>：命令正常完成、<code>--check-init</code> / <code>--headless-check</code> 探活通过或 <code>--check</code> 零漂移校验通过。</li>
+            <li><strong>退出码 <code>1</code></strong>：缺少必填凭据、守护进程/Hub 连接失败、路径越界拒绝或一致性校验不通过。</li>
+            <li><strong>退出码 <code>2</code></strong>：<code>clap</code> 参数解析错误或脚本必填入参缺失。</li>
+            <li><strong>9 种内置语言包（<code>ui/locales/</code>）</strong>：<code>zh</code>、<code>zht</code>、<code>en</code>、<code>ja</code>、<code>ko</code>、<code>de</code>、<code>fr</code>、<code>es</code>、<code>pt</code>。</li>
+          </ul>
+          <div class="card-foot">
+            <a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/api/openapi.json" target="_blank" rel="noopener noreferrer">查看 OpenAPI 契约 ↗</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="shell">
+      <div class="footer-inner">
+        <div class="footer-links">
+          <a href="../index.html">首页</a>
+          <a href="guide.html">使用手册</a>
+          <a href="commands.html">命令与路由</a>
+          <a href="architecture.html">架构与安全</a>
+          <a href="https://github.com/liuchong/Hacos" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
+        </div>
+        <span class="eli-status" data-eli-status data-eli-ready="false" role="status">
+          <span class="eli-dot" aria-hidden="true"></span>
+          <span data-eli-status-text>Eliscript 0.1.4 · 正在编译 site.eli…</span>
+        </span>
+      </div>
+    </div>
+  </footer>
+
+  <script type="text/eliscript" src="site.eli"></script>
+  <script type="module">
+    try {
+      const base = "https://unpkg.com/eliscript@0.1.4";
+      const { mountEliscriptScripts } = await import(`${base}/dist/browser/host.mjs`);
+      await mountEliscriptScripts(document);
+    } catch (error) {
+      const status = document.querySelector("[data-eli-status-text]");
+      if (status) status.textContent = "静态视图 · 浏览器端 Eliscript 加载失败";
+      console.error("Eliscript site initialization failed", error);
+    }
+  </script>
+</body>
+</html>

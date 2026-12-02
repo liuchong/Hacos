@@ -1,0 +1,463 @@
+;; Interactive browser runtime script for Hacos GitHub Pages.
+;;
+;; Maintained as pure Eliscript source in `docs/pages/site.eli` and compiled
+;; live in the browser by `eliscript@0.1.4` (`dist/browser/host.mjs`).
+;; No precompiled JavaScript files are committed to `docs/`.
+
+(module hacos.docs.site
+  (import "eliscript/platform/browser"
+          browserCapabilities
+          browserDocument
+          browserSetTimeout)
+
+  (defconst capabilities
+    (browserCapabilities globalThis.globalThis (js-array "document" "timers")))
+  (defconst page (browserDocument capabilities))
+
+  ;; ------------------------------------------------------------- host helpers
+
+  (defun field (object name)
+    (get object name))
+
+  (defun set-field (object name value)
+    (Reflect/set object name value))
+
+  (defun present? (value)
+    (not (nil? value)))
+
+  (defun same? (left right)
+    (Object/is left right))
+
+  (defun text-of (element)
+    (if (present? element)
+        (str (field element "textContent"))
+      ""))
+
+  (defun set-text (element value)
+    (when (present? element)
+      (set-field element "textContent" (str value))))
+
+  (defun attr (element name)
+    (let ((value (js-call element :getAttribute name)))
+      (if (present? value) (str value) "")))
+
+  (defun set-attr (element name value)
+    (js-call element :setAttribute name (str value)))
+
+  (defun array-from (values)
+    (Array/from values))
+
+  (defun node (selector)
+    (js-call page :querySelector selector))
+
+  (defun nodes (selector)
+    (array-from (js-call page :querySelectorAll selector)))
+
+  (defun nodes-in (root selector)
+    (array-from (js-call root :querySelectorAll selector)))
+
+  (defun each (values handler)
+    (let ((index 0)
+          (total (js-length values)))
+      (while (< index total)
+        (funcall handler (js-nth index values))
+        (setq index (1+ index)))))
+
+  (defun watch (element event handler)
+    (js-call element :addEventListener event handler))
+
+  (defun set-selected (element selected)
+    (set-attr element "aria-selected" (if selected "true" "false")))
+
+  (defun set-pressed (element pressed)
+    (set-attr element "aria-pressed" (if pressed "true" "false")))
+
+  (defun set-hidden (element hidden)
+    (set-field element "hidden" (if hidden t false)))
+
+  (defun lowered (value)
+    (js-call (js-call (str value) :trim) :toLowerCase))
+
+  (defun storage-get (key fallback)
+    (let ((storage (field globalThis.globalThis "localStorage")))
+      (if (present? storage)
+          (let ((stored (js-call storage :getItem key)))
+            (if (present? stored) (str stored) fallback))
+        fallback)))
+
+  (defun storage-set (key value)
+    (let ((storage (field globalThis.globalThis "localStorage")))
+      (when (present? storage)
+        (js-call storage :setItem key (str value)))))
+
+  ;; ------------------------------------------- theme & desktop channel switch
+
+  (defun apply-theme (theme)
+    (let ((root (field page "documentElement"))
+          (next (if (same? theme "light") "light" "dark")))
+      (set-attr root "data-theme" next)
+      (each (nodes "[data-theme-toggle]")
+            (lambda (button)
+              (set-text button (if (same? next "light") "深色模式" "浅色模式"))
+              (set-attr button "aria-label"
+                        (if (same? next "light") "切换到深色主题" "切换到浅色主题"))))
+      (storage-set "hacos-docs-theme" next)))
+
+  (defun apply-channel (channel)
+    (let ((root (field page "documentElement"))
+          (next (if (same? channel "nightly") "nightly" "stable")))
+      (set-attr root "data-channel" next)
+      (each (nodes "[data-channel-select]")
+            (lambda (button)
+              (set-pressed button (same? (attr button "data-channel-select") next))))
+      (each (nodes "[data-channel-toggle]")
+            (lambda (button)
+              (let ((label (node "[data-channel-toggle-label]")))
+                (when (present? label)
+                  (set-text label (if (same? next "nightly") "Nightly #DF7134" "Stable #0234C0"))))))
+      (let ((data-dir-node (node "[data-channel-datadir]")))
+        (when (present? data-dir-node)
+          (set-text data-dir-node (if (same? next "nightly") "~/.hacos-nightly" "~/.hacos"))))
+      (storage-set "hacos-docs-channel" next)))
+
+  (defun bind-theme-and-channel ()
+    (apply-theme (storage-get "hacos-docs-theme" "dark"))
+    (apply-channel (storage-get "hacos-docs-channel" "stable"))
+    (each (nodes "[data-theme-toggle]")
+          (lambda (button)
+            (watch button "click"
+                   (lambda (event)
+                     (let ((current (attr (field page "documentElement") "data-theme")))
+                       (apply-theme (if (same? current "light") "dark" "light")))))))
+    (each (nodes "[data-channel-select]")
+          (lambda (button)
+            (watch button "click"
+                   (lambda (event)
+                     (apply-channel (attr button "data-channel-select"))))))
+    (each (nodes "[data-channel-toggle]")
+          (lambda (button)
+            (watch button "click"
+                   (lambda (event)
+                     (let ((current (attr (field page "documentElement") "data-channel")))
+                       (apply-channel (if (same? current "nightly") "stable" "nightly"))))))))
+
+  ;; ---------------------------------------------------- mobile navigation menu
+
+  (defun bind-mobile-nav ()
+    (let ((toggle (node "[data-menu-toggle]"))
+          (nav (node "[data-navigation]")))
+      (when (and (present? toggle) (present? nav))
+        (watch toggle "click"
+               (lambda (event)
+                 (let ((open (same? (attr nav "data-open") "true")))
+                   (set-attr nav "data-open" (if open "false" "true"))
+                   (set-attr toggle "aria-expanded" (if open "false" "true")))))
+        (watch page "keydown"
+               (lambda (event)
+                 (when (and (same? (field event "key") "Escape")
+                            (same? (attr nav "data-open") "true"))
+                   (set-attr nav "data-open" "false")
+                   (set-attr toggle "aria-expanded" "false")))))))
+
+  ;; ----------------------------------------------- accessible tab groups
+
+  (defun choose-tab (button tabs panels)
+    (let ((target (attr button "data-tab-target")))
+      (each tabs
+            (lambda (candidate)
+              (let ((selected (same? candidate button)))
+                (set-selected candidate selected)
+                (set-attr candidate "tabindex" (if selected "0" "-1")))))
+      (each panels
+            (lambda (panel)
+              (set-hidden panel (not (same? (attr panel "data-tab-panel") target)))))))
+
+  (defun bind-tab-groups ()
+    (each (nodes "[data-tab-group]")
+          (lambda (group)
+            (let ((tabs (nodes-in group "[data-tab-target]"))
+                  (panels (nodes-in group "[data-tab-panel]")))
+              (when (> (js-length tabs) 0)
+                (choose-tab (js-nth 0 tabs) tabs panels))
+              (each tabs
+                    (lambda (button)
+                      (watch button "click"
+                             (lambda (event) (choose-tab button tabs panels)))
+                      (watch button "keydown"
+                             (lambda (event)
+                               (let ((key (field event "key"))
+                                     (index (js-call tabs :indexOf button))
+                                     (total (js-length tabs)))
+                                 (when (or (same? key "ArrowRight") (same? key "ArrowLeft")
+                                           (same? key "Home") (same? key "End"))
+                                   (js-call event :preventDefault)
+                                   (let ((next (cond
+                                                 ((same? key "Home") 0)
+                                                 ((same? key "End") (1- total))
+                                                 ((same? key "ArrowRight")
+                                                  (if (= (1+ index) total) 0 (1+ index)))
+                                                 (t (if (= index 0) (1- total) (1- index))))))
+                                     (let ((target (js-nth next tabs)))
+                                       (choose-tab target tabs panels)
+                                       (js-call target :focus)))))))))))))
+
+  ;; ----------------------------------------- interactive quickstart composer
+
+  (defun quickstart-entry (scenario use-json nightly)
+    (let ((json-flag (if use-json " --json" ""))
+          (channel (if nightly "nightly" "stable"))
+          (accent (if nightly "#DF7134" "#0234C0"))
+          (title (if nightly "Hacos Nightly" "Hacos"))
+          (dir (if nightly "~/.hacos-nightly" "~/.hacos")))
+      (cond
+        ((same? scenario "check")
+         (js-object
+           "title" "hacosd + hacos-desktop 冷启预检"
+           "cmd" (str "cargo fetch --locked\n"
+                      "cargo run --offline --locked -p hacosd -- --check-init\n"
+                      "cargo run --offline --locked -p hacos-desktop -- --headless-check --channel " channel)
+           "out" (str "{\"dbPath\":\"" dir "/mesh.sqlite\",\"service\":\"hacosd\",\"status\":\"ready\",\"templatesSeeded\":2,\"workspaceDbPath\":\"" dir "/workspace.sqlite\"}\n"
+                      "{\"accent\":\"" accent "\",\"channel\":\"" channel "\",\"daemonAttached\":false,\"dataDir\":\"" dir "\",\"status\":\"ready\",\"title\":\"" title "\"}")))
+        ((same? scenario "daemon")
+         (js-object
+           "title" "启动本地唯一守护进程与终端 TUI"
+           "cmd" (str "hacosd --listen 127.0.0.1:4096\n"
+                      "hacos" json-flag " session list\n"
+                      "hacos tui")
+           "out" (str "hacosd listening url=http://127.0.0.1:4096\n"
+                      "mesh_sock=" dir "/state/mesh.sock (0600)\n"
+                      "desktop/{control,im,browser,room,model}.sock ready (0700/0600)")))
+        ((same? scenario "plan")
+         (js-object
+           "title" "只读 plan 模式安全审阅代码库"
+           "cmd" (str "hacos" json-flag " run \"梳理鉴权中间件的边界风险\" \\\n"
+                      "  --workspace . --role reviewer --mode plan")
+           "out" "L0 安全边界生效：写文件与外部副作用工具已物理禁用\n仅开放只读检索与 WorkspacePathGuard 路径校验"))
+        ((same? scenario "tunnel")
+         (js-object
+           "title" "外网反向隧道与移动端远程配对"
+           "cmd" (str "hacos tunnel run --route my-mac --target http://127.0.0.1:4096 \\\n"
+                      "  --hub-url https://collab.example.com --token \"$TUNNEL_TOKEN\"\n"
+                      "hacos" json-flag " pair --remote --url https://collab.example.com/t/my-mac")
+           "out" "Pairing URI: hacos://pair?url=https%3A%2F%2Fcollab.example.com%2Ft%2Fmy-mac&token=...\n[终端输出 ASCII 二维码；PushCrypto v1 X25519 + AES-256-GCM 盲加密推送就绪]"))
+        (t
+         (js-object
+           "title" "全量前后端离线 CI 门禁"
+           "cmd" (str "cargo x --no-auto ui-install\n"
+                      "CARGO_BUILD_JOBS=4 cargo --offline x --no-auto ci")
+           "out" "clippy (-D warnings) -> test-rust -> elide-build -> lint -> test-ui -> build-ui -> build-mobile -> build-vscode -> check-prepush-strict: all checks passed")))))
+
+  (defun bind-quickstart-composer ()
+    (let ((buttons (nodes "[data-qs-scenario]"))
+          (cmd-node (node "[data-qs-cmd]"))
+          (out-node (node "[data-qs-out]"))
+          (title-node (node "[data-qs-title]"))
+          (json-toggle (node "[data-qs-json]"))
+          (nightly-toggle (node "[data-qs-nightly]")))
+      (when (and (> (js-length buttons) 0) (present? cmd-node))
+        (let ((state (js-object "scenario" "check")))
+          (let ((render
+                 (lambda ()
+                   (let ((use-json (and (present? json-toggle) (same? (field json-toggle "checked") t)))
+                         (use-nightly (and (present? nightly-toggle) (same? (field nightly-toggle "checked") t))))
+                     (let ((entry (quickstart-entry (field state "scenario") use-json use-nightly)))
+                       (set-text title-node (field entry "title"))
+                       (set-text cmd-node (field entry "cmd"))
+                       (set-text out-node (field entry "out")))))))
+            (each buttons
+                  (lambda (button)
+                    (watch button "click"
+                           (lambda (event)
+                             (set-field state "scenario" (attr button "data-qs-scenario"))
+                             (each buttons
+                                   (lambda (candidate)
+                                     (set-pressed candidate (same? candidate button))))
+                             (funcall render)))))
+            (when (present? json-toggle)
+              (watch json-toggle "change" (lambda (event) (funcall render))))
+            (when (present? nightly-toggle)
+              (watch nightly-toggle "change"
+                     (lambda (event)
+                       (apply-channel (if (same? (field nightly-toggle "checked") t) "nightly" "stable"))
+                       (funcall render))))
+            (funcall render))))))
+
+  ;; --------------------------------------------- role-based reading path (guide)
+
+  (defun role-order-table ()
+    (js-object
+      "all" (js-object "desc" "显示全部 7 章渐进式手册，按编号顺次阅读。" "steps" (js-array))
+      "starter" (js-object "desc" "初次上手推荐：先建立心智模型与 2 分钟快启，再掌握高频速查与端到端实战。" "steps" (js-array "01" "02" "05"))
+      "engineer" (js-object "desc" "一线研发推荐：快速掌握日常命令后直入核心机制深解、实战闭环与经典架构权衡。" "steps" (js-array "02" "04" "05" "06"))
+      "integrator" (js-object "desc" "外部工具 / Agent 接入推荐：先查全量 HTTP/SSE/UDS 与 GEPO 0.2 字典，再核深层契约与实操。" "steps" (js-array "03" "04" "05"))
+      "ops" (js-object "desc" "团队运维与架构师推荐：聚焦系统不变量、完整环境变量与路由、零信任防线及团队自托管配方。" "steps" (js-array "01" "03" "06" "07"))))
+
+  (defun index-in-array (items target)
+    (let ((idx 0)
+          (total (js-length items))
+          (found -1))
+      (while (and (< idx total) (= found -1))
+        (when (same? (js-nth idx items) target)
+          (setq found idx))
+        (setq idx (1+ idx)))
+      found))
+
+  (defun bind-role-paths ()
+    (let ((role-buttons (nodes "[data-role-path]"))
+          (cards (nodes "[data-chapter-id]"))
+          (summary (node "[data-role-summary]"))
+          (table (role-order-table)))
+      (when (and (> (js-length role-buttons) 0) (> (js-length cards) 0))
+        (each role-buttons
+              (lambda (button)
+                (watch button "click"
+                       (lambda (event)
+                         (let ((role (attr button "data-role-path")))
+                           (let ((spec (field table role)))
+                             (when (present? spec)
+                               (let ((steps (field spec "steps")))
+                                 (each role-buttons
+                                       (lambda (candidate)
+                                         (set-pressed candidate (same? candidate button))))
+                                 (set-text summary (field spec "desc"))
+                                 (each cards
+                                       (lambda (card)
+                                         (let* ((ch (attr card "data-chapter-id"))
+                                                (badge (js-call card :querySelector "[data-step-badge]"))
+                                                (pos (index-in-array steps ch)))
+                                           (if (= (js-length steps) 0)
+                                               (progn
+                                                 (js-call (field card "classList") :remove "card--highlighted")
+                                                 (js-call (field card "classList") :remove "card--dimmed")
+                                                 (when (present? badge) (set-hidden badge t)))
+                                             (if (>= pos 0)
+                                                 (progn
+                                                   (js-call (field card "classList") :add "card--highlighted")
+                                                   (js-call (field card "classList") :remove "card--dimmed")
+                                                   (when (present? badge)
+                                                     (set-text badge (str "第 " (1+ pos) " 站"))
+                                                     (set-hidden badge false)))
+                                               (progn
+                                                 (js-call (field card "classList") :remove "card--highlighted")
+                                                 (js-call (field card "classList") :add "card--dimmed")
+                                                 (when (present? badge) (set-hidden badge t)))))))))))))))))))
+
+  ;; ---------------------------------- category + live search filter (commands / arch)
+
+  (defun item-matches (item category query)
+    (let ((item-cat (attr item "data-filter-cat"))
+          (haystack (lowered (str (attr item "data-filter-keywords") " " (text-of item)))))
+      (and (or (same? category "all")
+               (same? item-cat category))
+           (or (same? query "")
+               (js-call haystack :includes query)))))
+
+  (defun apply-filter-group (items category query counter empty)
+    (let ((visible 0)
+          (total (js-length items)))
+      (each items
+            (lambda (item)
+              (let ((matched (item-matches item category query)))
+                (set-hidden item (not matched))
+                (when matched
+                  (setq visible (1+ visible))))))
+      (when (present? counter)
+        (set-text counter (str "显示 " visible " / " total " 项")))
+      (when (present? empty)
+        (set-hidden empty (not (= visible 0))))))
+
+  (defun bind-filter-groups ()
+    (each (nodes "[data-filter-group]")
+          (lambda (group)
+            (let ((items (nodes-in group "[data-filter-item]"))
+                  (buttons (nodes-in group "[data-filter-btn]"))
+                  (search (js-call group :querySelector "[data-filter-search]"))
+                  (counter (js-call group :querySelector "[data-filter-count]"))
+                  (empty (js-call group :querySelector "[data-filter-empty]"))
+                  (state (js-object "category" "all")))
+              (let ((refresh
+                     (lambda ()
+                       (let ((q (if (present? search) (lowered (field search "value")) "")))
+                         (apply-filter-group items (field state "category") q counter empty)))))
+                (each buttons
+                      (lambda (button)
+                        (watch button "click"
+                               (lambda (event)
+                                 (set-field state "category" (attr button "data-filter-btn"))
+                                 (each buttons
+                                       (lambda (candidate)
+                                         (set-pressed candidate (same? candidate button))))
+                                 (funcall refresh)))))
+                (when (present? search)
+                  (watch search "input" (lambda (event) (funcall refresh)))
+                  (watch page "keydown"
+                         (lambda (event)
+                           (when (and (same? (field event "key") "/")
+                                      (not (same? (field page "activeElement") search))
+                                      (not (same? (field (field event "target") "tagName") "INPUT"))
+                                      (not (same? (field (field event "target") "tagName") "TEXTAREA")))
+                             (js-call event :preventDefault)
+                             (js-call search :focus)))))
+                (funcall refresh))))))
+
+  ;; -------------------------------------------------------- copy buttons
+
+  (defun copy-to-clipboard (text)
+    (js-call (Promise/resolve nil) :then
+             (lambda (unused)
+               (let ((nav (field globalThis.globalThis "navigator")))
+                 (if (and (present? nav) (present? (field nav "clipboard")))
+                     (js-call (field nav "clipboard") :writeText (str text))
+                   (Promise/reject "Clipboard unavailable"))))))
+
+  (defun restore-copy-label (button label)
+    (browserSetTimeout capabilities
+                       (lambda ()
+                         (set-attr button "data-copied" "false")
+                         (set-text button label))
+                       1600))
+
+  (defun bind-copy-buttons ()
+    (each (nodes "[data-copy-target]")
+          (lambda (button)
+            (let ((initial-label (text-of button)))
+              (watch button "click"
+                     (lambda (event)
+                       (let ((source (node (attr button "data-copy-target"))))
+                         (when (present? source)
+                           (js-call (copy-to-clipboard (text-of source)) :then
+                                    (lambda (unused)
+                                      (set-attr button "data-copied" "true")
+                                      (set-text button "已复制 ✓")
+                                      (restore-copy-label button initial-label))
+                                    (lambda (error)
+                                      (set-attr button "data-copied" "false")
+                                      (set-text button "请手动复制")
+                                      (restore-copy-label button initial-label)))))))))))
+
+  ;; ----------------------------------------------------- runtime readiness
+
+  (defun bind-eli-status ()
+    (each (nodes "[data-eli-status]")
+          (lambda (pill)
+            (set-attr pill "data-eli-ready" "true")))
+    (each (nodes "[data-eli-status-text]")
+          (lambda (label)
+            (set-text label "Eliscript 0.1.4 · 浏览器实时编译已就绪"))))
+
+  (defun start ()
+    (bind-theme-and-channel)
+    (bind-mobile-nav)
+    (bind-tab-groups)
+    (bind-quickstart-composer)
+    (bind-role-paths)
+    (bind-filter-groups)
+    (bind-copy-buttons)
+    (each (nodes "[data-eli-control]")
+          (lambda (control)
+            (set-field control "disabled" false)))
+    (bind-eli-status))
+
+  (if (same? (field page "readyState") "loading")
+      (js-call page :addEventListener "DOMContentLoaded" (lambda (event) (start)))
+    (start)))

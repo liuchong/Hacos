@@ -1,0 +1,518 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark" data-channel="stable">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hacos｜面向人类与多引擎智能体的统一协同工作台</title>
+  <meta name="description" content="Hacos（Harmonic Agent Concord Operating System）采用 Rust 2024 后端核心与 Eliscript (.eli/.elx) 跨端界面栈构建，贯通本地守护进程、原生桌面、终端 TUI、飞书双轨 IM、Control Mesh、反向隧道与零信任 PR 审查。">
+  <meta name="theme-color" content="#0234C0">
+  <meta name="color-scheme" content="dark light">
+  <link rel="canonical" href="https://liuchong.github.io/Hacos/">
+  <link rel="manifest" href="pages/site.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="pages/assets/logo.svg">
+  <link rel="apple-touch-icon" href="pages/assets/logo.png">
+  <link rel="stylesheet" href="pages/styles.css">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Hacos">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:title" content="Hacos｜Harmonic Agent Concord Operating System">
+  <meta property="og:description" content="Rust 2024 × Eliscript 纯双栈协同工作台：本地单写者 WAL、物理双轨飞书 IM 与零外发 Inline AI、17 表 Control Mesh、反向隧道与隔离 PR 审查。">
+  <meta property="og:url" content="https://liuchong.github.io/Hacos/">
+  <meta property="og:image" content="https://liuchong.github.io/Hacos/pages/assets/social-share.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Hacos｜面向人类与多引擎智能体的统一协同工作台">
+  <meta name="twitter:description" content="Rust 2024 39-crate 后端 + Eliscript (.eli/.elx + elide) 跨端界面栈。">
+  <meta name="twitter:image" content="https://liuchong.github.io/Hacos/pages/assets/social-share.png">
+  <script type="importmap">
+    {
+      "imports": {
+        "eliscript/platform/browser": "https://unpkg.com/eliscript@0.1.4/platform/browser.mjs",
+        "eliscript/": "https://unpkg.com/eliscript@0.1.4/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳到主要内容</a>
+
+  <header class="site-header">
+    <div class="shell nav-bar">
+      <a class="brand" href="index.html" aria-label="Hacos 首页">
+        <img class="brand-mark logo-light" src="pages/assets/logo.svg" alt="" width="32" height="32">
+        <img class="brand-mark logo-dark" src="pages/assets/logo-dark.svg" alt="" width="32" height="32">
+        <span class="brand-name">Hacos</span>
+        <span class="brand-ver">v0.0.1</span>
+      </a>
+
+      <nav class="site-nav" id="site-navigation" aria-label="主导航" data-navigation data-open="false">
+        <a href="index.html" aria-current="page">概览</a>
+        <a href="pages/guide.html">使用手册</a>
+        <a href="pages/commands.html">命令与路由</a>
+        <a href="pages/architecture.html">架构与安全</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button type="button" class="ctrl-btn" data-channel-toggle data-eli-control disabled title="体验 Hacos 桌面通道主题色切换">
+          <span class="ctrl-dot" aria-hidden="true"></span>
+          <span data-channel-toggle-label>Stable #0234C0</span>
+        </button>
+        <button type="button" class="ctrl-btn" data-theme-toggle data-eli-control disabled>浅色模式</button>
+        <a class="nav-github" href="https://github.com/liuchong/Hacos" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        <button type="button" class="menu-toggle" aria-label="展开导航菜单" aria-expanded="false" aria-controls="site-navigation" data-menu-toggle data-eli-control disabled>☰</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="shell hero-grid">
+        <div>
+          <p class="eyebrow">Rust 2024 × Eliscript (.eli/.elx) · 1PL-1.0</p>
+          <h1 id="hero-title">面向人类与多引擎智能体的<span class="gradient-ink">统一协同工作台</span></h1>
+          <p class="hero-copy">
+            Hacos 把本地唯一守护进程 <code>hacosd</code>、原生桌面壳、<code>ratatui</code> 终端 TUI、物理双轨飞书 IM、17 表 Control Mesh、<code>/t/{route_id}</code> 加密反向隧道与零信任 PR 审查收束在同一套状态与安全边界之下。
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#quickstart">两分钟快速上手 →</a>
+            <a class="btn" href="pages/guide.html">阅读七章手册</a>
+            <a class="btn" href="pages/commands.html">命令与路由字典</a>
+          </div>
+          <div class="hero-meta">
+            <span>● 唯一 WAL 守护进程 <code>hacosd</code></span>
+            <span>● <code>elide</code> 无 Virtual DOM 纯 Eliscript UI</span>
+            <span>● <code>Inline AI</code> 物理三隔离零外发</span>
+          </div>
+        </div>
+
+        <aside class="plane-card" aria-label="Hacos 控制面与通道状态预览">
+          <div class="plane-head">
+            <span class="plane-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span>hacosd · control-plane · <span data-channel-datadir>~/.hacos</span></span>
+          </div>
+          <div class="plane-body">
+            <div class="plane-brand-row">
+              <img class="plane-lockup logo-light" src="pages/assets/lockup.svg" alt="Hacos 标识" width="136" height="41">
+              <img class="plane-lockup logo-dark" src="pages/assets/lockup-dark.svg" alt="Hacos 标识" width="136" height="41">
+              <div class="channel-pills" role="group" aria-label="切换通道强调色">
+                <button type="button" class="chip-btn" data-channel-select="stable" aria-pressed="true" data-eli-control disabled>Stable</button>
+                <button type="button" class="chip-btn" data-channel-select="nightly" aria-pressed="false" data-eli-control disabled>Nightly</button>
+              </div>
+            </div>
+
+            <div class="plane-telemetry">
+              <div class="telemetry-tile">
+                <strong>WAL 单写者 + 6 UDS</strong>
+                <span><code>mesh.sock</code> + 5 桌面 UDS（<code>0600</code>）</span>
+              </div>
+              <div class="telemetry-tile">
+                <strong>L0–L5 · R0–R5</strong>
+                <span>确定性上下文装配与高危人工审批</span>
+              </div>
+              <div class="telemetry-tile">
+                <strong>双轨 IM + 零外发</strong>
+                <span><code>inline-tasks.sqlite</code> 仅写草稿</span>
+              </div>
+              <div class="telemetry-tile">
+                <strong>Schema 单源生成</strong>
+                <span>Rust DTO · OpenAPI · <code>.eli</code> 零漂移</span>
+              </div>
+            </div>
+
+            <div class="terminal-box">
+              <div class="terminal-bar">
+                <span>hacosd --check-init</span>
+                <button type="button" class="copy-btn" data-copy-target="#hero-check-cmd" data-eli-control disabled>复制命令</button>
+              </div>
+              <pre class="terminal-pre"><code id="hero-check-cmd">cargo run --offline --locked -p hacosd -- --check-init</code></pre>
+              <pre class="terminal-out">{"dbPath":"~/.hacos/mesh.sqlite","service":"hacosd","status":"ready","templatesSeeded":2,"workspaceDbPath":"~/.hacos/workspace.sqlite"}</pre>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="metrics-band" aria-label="仓库已核验规模指标">
+      <div class="shell">
+        <div class="metrics-grid">
+          <div class="metric"><strong>39</strong><span>Rust 2024 工作区 crate</span></div>
+          <div class="metric"><strong>17</strong><span>Control Mesh SQLite 表</span></div>
+          <div class="metric"><strong>12</strong><span>类本地沙箱文件阅读器</span></div>
+          <div class="metric"><strong>190</strong><span>枚本地矢量飞书动效表情</span></div>
+          <div class="metric"><strong>9</strong><span>种内置多语言包</span></div>
+          <div class="metric"><strong>6</strong><span>组 <code>0600</code> 本地 UDS</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="capabilities" aria-labelledby="cap-title">
+      <div class="shell" data-tab-group>
+        <div class="section-head">
+          <div>
+            <span class="section-kicker">01 / 核心能力演练台</span>
+            <h2 id="cap-title">五个子系统，一套统一控制面</h2>
+          </div>
+          <p class="section-desc">点击或使用键盘方向键切换下方标签，查看各核心模块的设计机制、安全边界与真实命令（由 Eliscript 浏览器实时编译驱动）。</p>
+        </div>
+
+        <div class="tab-list" role="tablist" aria-label="核心能力分组">
+          <button type="button" class="tab-btn" role="tab" aria-selected="true" data-tab-target="daemon">本地守护与多端</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="lark">双轨飞书 &amp; Inline AI</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="mesh">Control Mesh &amp; # Collab</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="tunnel">反向隧道 &amp; 移动端</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="review">零信任 PR 审查</button>
+        </div>
+
+        <article class="workbench-panel" role="tabpanel" data-tab-panel="daemon">
+          <div>
+            <div class="badge-row">
+              <span class="badge badge--ok">已交付</span>
+              <span class="badge">apps/hacosd</span>
+              <span class="badge">apps/hacos-desktop</span>
+              <span class="badge">apps/hacos-cli</span>
+            </div>
+            <h3>单写者 SQLite WAL，关闭桌面不断连</h3>
+            <p>所有会话状态、SSE 单调事件流、PTY 环形缓冲与飞书长连接全部收敛至无头守护进程 <code>hacosd</code>；桌面壳（<code>tao</code> + <code>wry</code> + CDP + Swift CU）与终端 <code>ratatui</code> TUI 均作为热附着视图运行。</p>
+            <ul class="bullet-list">
+              <li><strong>三通道隔离</strong>：Stable（<code>~/.hacos</code>）、Beta（<code>~/.hacos-beta</code>）与 Nightly（<code>~/.hacos-nightly</code>）互不污染。</li>
+              <li><strong>安全 UDS 权限</strong>：<code>desktop/</code> 锁定 <code>0700</code>，全部 6 个 Unix Socket 与 <code>daemon.json</code> 锁定 <code>0600</code>。</li>
+              <li><strong>12 类本地阅读器</strong>：支持代码、Markdown、Diff、JSON、CSV、PDF、DOCX/XLSX/PPTX、图片、音视频与 Hex，强制 <code>WorkspacePathGuard</code>。</li>
+            </ul>
+            <a class="text-link" href="pages/architecture.html">深入查看 39-Crate 分层与 10 条系统不变量 →</a>
+          </div>
+          <div class="terminal-box">
+            <div class="terminal-bar">
+              <span>本地守护与 TUI 附着</span>
+              <button type="button" class="copy-btn" data-copy-target="#tab-cmd-daemon" data-eli-control disabled>复制</button>
+            </div>
+            <pre class="terminal-pre"><code id="tab-cmd-daemon">hacosd --listen 127.0.0.1:4096
+hacos run "梳理鉴权边界" --workspace . --role reviewer --mode plan
+hacos tui</code></pre>
+            <pre class="terminal-out">TUI 快捷键：Ctrl+D 展开 Diff · Tab 切焦点 · Shift+Tab 切模式 · a/s/d 审批</pre>
+          </div>
+        </article>
+
+        <article class="workbench-panel" role="tabpanel" data-tab-panel="lark" hidden>
+          <div>
+            <div class="badge-row">
+              <span class="badge badge--ok">已交付</span>
+              <span class="badge">channels/channel-lark</span>
+              <span class="badge badge--accent">物理零外发</span>
+            </div>
+            <h3>物理双轨分栏 + 乐观写队列 + 仅填草稿 Inline AI</h3>
+            <p>左侧工作台在视图与数据库两层彻底分开 <code>💬 真实 IM</code> 与 <code>⚡ 纯 AI 任务</code>，在群聊内就能引用上下文做分析，同时从代码层杜绝模型越权直接向群里发消息。</p>
+            <ul class="bullet-list">
+              <li><strong>三层物理隔离</strong>：<code>ImInlineAiCardElx</code> 落库独立 <code>inline-tasks.sqlite</code>，工具表剔除一切发送接口，仅提供 <code>draft_reply</code>。</li>
+              <li><strong>弱网乐观写队列</strong>：<code>optimistic_queue.rs</code> 按会话串行对账发消息、撤回、表情回应与已读水位，失败显式回滚。</li>
+              <li><strong>190 枚本地动效表情</strong>：内置矢量飞书表情、6 种肤色映射与 <code>prefers-reduced-motion</code> 自动降级。</li>
+            </ul>
+            <a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/guide/04-features-deep-dive.md#43-飞书lark双轨-im乐观写队列与零外发-inline-ai" target="_blank" rel="noopener noreferrer">阅读第 4 章飞书 IM 深解 ↗</a>
+          </div>
+          <div class="terminal-box">
+            <div class="terminal-bar">
+              <span>Inline AI 隔离与飞书规则查询</span>
+              <button type="button" class="copy-btn" data-copy-target="#tab-cmd-lark" data-eli-control disabled>复制</button>
+            </div>
+            <pre class="terminal-pre"><code id="tab-cmd-lark">hacos mesh read --conversation-id &lt;CONV_ID&gt; --limit 20
+hacos mesh rules --target-key &lt;TARGET_KEY&gt;
+hacos mesh reply --reply-context-id &lt;CTX_ID&gt; --text "已确认原因，修复中"</code></pre>
+            <pre class="terminal-out">Inline AI 独立库：~/.hacos/desktop/inline-tasks.sqlite（仅允许 draft_reply）</pre>
+          </div>
+        </article>
+
+        <article class="workbench-panel" role="tabpanel" data-tab-panel="mesh" hidden>
+          <div>
+            <div class="badge-row">
+              <span class="badge badge--ok">已交付</span>
+              <span class="badge">fabric/control-mesh</span>
+              <span class="badge">fabric/wire-protocol</span>
+              <span class="badge">fabric/federation-hub</span>
+            </div>
+            <h3>17 表控制面、GEPO 0.2 与双侧脱敏 5 行信封</h3>
+            <p>多台开发机、CI Runner 与飞书群通过自托管 <code>hacos-hub</code> 与本地 <code>mesh.sock</code> 协作，不再往群里刷几百行原始日志或意外贴出本机路径与密钥。</p>
+            <ul class="bullet-list">
+              <li><strong>5 行 <code># Collab</code> 轻信封</strong>：群聊只发一句话结论 + <code>MDP/1.1</code> 指针，完整过程与四级 ACL 留在中枢。</li>
+              <li><strong>双侧密钥阻断</strong>：客户端导出端与 Hub 入库端各自阻断 PEM/API Key/JWT（返回 <code>400</code>）并替换 <code>&lt;local-home&gt;</code>。</li>
+              <li><strong>防撞车排队注入</strong>：<code>hacos mesh send --busy-policy queue</code> 与 Shared Rooms <code>git apply --check</code> 预检。</li>
+            </ul>
+            <a class="text-link" href="pages/guide.html#in-action">查看 Control Mesh 端到端实战演练 →</a>
+          </div>
+          <div class="terminal-box">
+            <div class="terminal-bar">
+              <span>GEPO 0.2 发现与安全排队注入</span>
+              <button type="button" class="copy-btn" data-copy-target="#tab-cmd-mesh" data-eli-control disabled>复制</button>
+            </div>
+            <pre class="terminal-pre"><code id="tab-cmd-mesh">hacos mesh discover
+hacos mesh topology
+hacos mesh send --instance-id &lt;ID&gt; --session-id &lt;SID&gt; \
+  --text "补充边界单测" --busy-policy queue</code></pre>
+            <pre class="terminal-out">支持 17 张 SQLite 表 · 1..64 递归谓词规则 · Dry-Run 无副作用校验</pre>
+          </div>
+        </article>
+
+        <article class="workbench-panel" role="tabpanel" data-tab-panel="tunnel" hidden>
+          <div>
+            <div class="badge-row">
+              <span class="badge badge--ok">已交付</span>
+              <span class="badge">fabric/tunnel-relay</span>
+              <span class="badge">mobile/ (Capacitor 7)</span>
+            </div>
+            <h3>/t/{route_id} 反向隧道与 PushCrypto v1 盲推送</h3>
+            <p>离开工位时无需暴露家庭或公司内网端口，通过 WebSocket 多路复用反向隧道将本地 <code>hacosd</code> 映射到自托管 <code>hacos-hub</code>，在手机单手完成 R3–R5 工具审批。</p>
+            <ul class="bullet-list">
+              <li><strong>一次性配对码</strong>：<code>hacos pair --remote</code> 生成 <code>hacos://pair?...</code> 与终端二维码，重放返回 <code>409</code>，撤销立即 <code>410</code>。</li>
+              <li><strong>盲中继端到端加密</strong>：<code>X25519 ECDH + HKDF-SHA256 ("hacos-push-v1") + AES-256-GCM</code>，中继无法窥探明文。</li>
+              <li><strong>原生能力桥接</strong>：支持 Android <code>ACTION_SEND</code> 分享转草稿、<code>hacos://</code> 深链与飞书提醒去重。</li>
+            </ul>
+            <a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/mobile/README.md" target="_blank" rel="noopener noreferrer">查看移动端构建与连接指南 ↗</a>
+          </div>
+          <div class="terminal-box">
+            <div class="terminal-bar">
+              <span>建立反向隧道并生成配对码</span>
+              <button type="button" class="copy-btn" data-copy-target="#tab-cmd-tunnel" data-eli-control disabled>复制</button>
+            </div>
+            <pre class="terminal-pre"><code id="tab-cmd-tunnel">hacos tunnel run --route my-mac --target http://127.0.0.1:4096 \
+  --hub-url https://collab.example.com --token "$TUNNEL_TOKEN"
+hacos pair --remote --url https://collab.example.com/t/my-mac</code></pre>
+            <pre class="terminal-out">Android (Java) / iOS (Swift CryptoKit) 原生解密 PushCrypto v1 信封</pre>
+          </div>
+        </article>
+
+        <article class="workbench-panel" role="tabpanel" data-tab-panel="review" hidden>
+          <div>
+            <div class="badge-row">
+              <span class="badge badge--ok">已交付</span>
+              <span class="badge">apps/hacos-review</span>
+              <span class="badge badge--warn">零代码执行边界</span>
+            </div>
+            <h3>不运行 PR 不可信代码的只读审查与 L1 补丁护栏</h3>
+            <p>外部贡献 PR 的构建脚本可能携带恶意命令。<code>hacos-review</code> 将高权限 GitHub App / 模型凭据与不可信代码执行彻底隔离，仅使用只读 Git 视图完成结构化评审。</p>
+            <ul class="bullet-list">
+              <li><strong>去重台账 + 幂等评审</strong>：发现写入 SQLite <code>FindingLedger</code>，<code>--publish</code> 以隐藏 HTML marker 对账 <code>COMMENT</code>。</li>
+              <li><strong>网关四重保护</strong>：<code>StreamGuard</code>（30s/180s）、<code>CircuitBreaker</code>（3/30s）、<code>BudgetLimiter</code>（200k）与 16 KiB 工具输出封顶。</li>
+              <li><strong>L1 补丁上限</strong>：<code>apply-patch</code> 默认限制单次最多改动 <code>8</code> 个文件、<code>0</code> 删除文件。</li>
+            </ul>
+            <a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/guide/06-case-studies.md#案例五外部-pr-零信任审查不执行不可信代码的只读证据核验" target="_blank" rel="noopener noreferrer">阅读第 6 章 PR 零信任案例剖析 ↗</a>
+          </div>
+          <div class="terminal-box">
+            <div class="terminal-bar">
+              <span>只读审查与 L1 安全补丁落地</span>
+              <button type="button" class="copy-btn" data-copy-target="#tab-cmd-review" data-eli-control disabled>复制</button>
+            </div>
+            <pre class="terminal-pre"><code id="tab-cmd-review">hacos-review review --repo-dir /path/to/repo \
+  --owner acme --repo service --pr-number 42 \
+  --db-path ./review-state.sqlite --model gpt-5
+hacos-review apply-patch --workspace /path/to/repo --patch-file ./fix.patch</code></pre>
+            <pre class="terminal-out">默认干跑仅写台账；确认后追加 --publish 提交幂等 COMMENT</pre>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="arch-title">
+      <div class="shell">
+        <div class="section-head">
+          <div>
+            <span class="section-kicker">02 / 工作原理一览</span>
+            <h2 id="arch-title">从多端界面到本地控制面，再到云端中枢</h2>
+          </div>
+          <p class="section-desc">前端永远只是事件订阅视图，<code>hacosd</code> 独占本地 WAL 写入，云端中枢与审查器仅通过显式契约与签名协议接入。</p>
+        </div>
+
+        <div class="arch-stack" role="img" aria-label="Hacos 三层系统架构图">
+          <div class="arch-layer">
+            <div class="arch-label">
+              <strong>多端视图与宿主层</strong>
+              <span>Eliscript .eli/.elx + Rust Shell</span>
+            </div>
+            <div class="arch-nodes">
+              <span class="arch-node">hacos-desktop (tao + wry + CDP + Swift CU)</span>
+              <span class="arch-node">hacos CLI &amp; ratatui TUI</span>
+              <span class="arch-node">Web / elide (9 种语言)</span>
+              <span class="arch-node">Capacitor 7 Android / iOS</span>
+              <span class="arch-node">VS Code 扩展</span>
+            </div>
+          </div>
+          <div class="arch-connector">▼ wry IPC (__HACOS_BRIDGE__) · HTTP + SSE + WS · 6 组 0600 本地 UDS ▼</div>
+          <div class="arch-layer arch-layer--core">
+            <div class="arch-label">
+              <strong>本地控制面 hacosd</strong>
+              <span>~/.hacos · WAL 唯一写者</span>
+            </div>
+            <div class="arch-nodes">
+              <span class="arch-node">workspace-session (L0–L5 / R0–R5)</span>
+              <span class="arch-node">local-reader (12 类) + pty-daemon</span>
+              <span class="arch-node">control-mesh (17 表 + GEPO 0.2)</span>
+              <span class="arch-node">channel-lark (乐观写队列)</span>
+              <span class="arch-node">sandbox-exec (Seatbelt / Landlock / WASM)</span>
+            </div>
+          </div>
+          <div class="arch-connector">▼ Tunnel WS (/t/{route_id}) · Ed25519 联邦 · PushCrypto v1 · GitHub App 只读 ▼</div>
+          <div class="arch-layer">
+            <div class="arch-label">
+              <strong>云端服务与隔离审查</strong>
+              <span>apps/hacos-server + apps/hacos-review</span>
+            </div>
+            <div class="arch-nodes">
+              <span class="arch-node">hacos-hub (API Gateway / Vault / KB / 15s 租约回收)</span>
+              <span class="arch-node">tunnel-relay (/t/{route_id})</span>
+              <span class="arch-node">federation-hub (Ed25519 ±60s)</span>
+              <span class="arch-node">hacos-review (零执行只读审查 + L1 补丁)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="quickstart" aria-labelledby="qs-title">
+      <div class="shell">
+        <div class="section-head">
+          <div>
+            <span class="section-kicker">03 / 两分钟快速上手</span>
+            <h2 id="qs-title">按你的目标即时组合可运行命令</h2>
+          </div>
+          <p class="section-desc">前置依赖：Rust 2024（<code>rust-toolchain.toml</code>）与 Bun <code>1.4.4+</code>。下方命令组合器由 <code>pages/site.eli</code> 实时计算生成。</p>
+        </div>
+
+        <div class="composer-controls">
+          <div class="tab-list" style="margin-bottom:0;" role="group" aria-label="选择快速上手场景">
+            <button type="button" class="chip-btn" data-qs-scenario="check" aria-pressed="true" data-eli-control disabled>1. 冷启预检</button>
+            <button type="button" class="chip-btn" data-qs-scenario="daemon" aria-pressed="false" data-eli-control disabled>2. 守护与 TUI</button>
+            <button type="button" class="chip-btn" data-qs-scenario="plan" aria-pressed="false" data-eli-control disabled>3. 只读审阅</button>
+            <button type="button" class="chip-btn" data-qs-scenario="tunnel" aria-pressed="false" data-eli-control disabled>4. 远程隧道</button>
+            <button type="button" class="chip-btn" data-qs-scenario="ci" aria-pressed="false" data-eli-control disabled>5. 全量离线 CI</button>
+          </div>
+          <div class="toggle-group">
+            <label class="toggle-label"><input type="checkbox" data-qs-json data-eli-control disabled> 附加 <code>--json</code></label>
+            <label class="toggle-label"><input type="checkbox" data-qs-nightly data-eli-control disabled> Nightly 通道</label>
+          </div>
+        </div>
+
+        <div class="terminal-box">
+          <div class="terminal-bar">
+            <span data-qs-title>hacosd + hacos-desktop 冷启预检</span>
+            <button type="button" class="copy-btn" data-copy-target="#qs-command-block" data-eli-control disabled>复制命令</button>
+          </div>
+          <pre class="terminal-pre"><code id="qs-command-block" data-qs-cmd>cargo fetch --locked
+cargo run --offline --locked -p hacosd -- --check-init
+cargo run --offline --locked -p hacos-desktop -- --headless-check --channel stable</code></pre>
+          <pre class="terminal-out" data-qs-out>{"dbPath":"~/.hacos/mesh.sqlite","service":"hacosd","status":"ready","templatesSeeded":2,"workspaceDbPath":"~/.hacos/workspace.sqlite"}
+{"accent":"#0234C0","channel":"stable","daemonAttached":false,"dataDir":"~/.hacos","status":"ready","title":"Hacos"}</pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="book-title">
+      <div class="shell">
+        <div class="section-head">
+          <div>
+            <span class="section-kicker">04 / 渐进式技术图书</span>
+            <h2 id="book-title">七章完整使用手册（<code>docs/guide/</code>）</h2>
+          </div>
+          <p class="section-desc">从 3 分钟建立心智模型，一路递进到零遗漏参数字典、核心源码机制、端到端实战与经典工程案例。所有条款均对照当前代码核验。</p>
+        </div>
+
+        <div class="grid-4">
+          <article class="card">
+            <div class="card-num"><span>CH 01</span><span>心智模型</span></div>
+            <h3>认识 Hacos 与两分钟上手</h3>
+            <p>痛点对比、39-crate 分层地图、6 种运行形态、10 条系统不变量与 <code>~/.hacos</code> 权限模型。</p>
+            <div class="card-foot">
+              <a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/guide/01-introduction.md" target="_blank" rel="noopener noreferrer">阅读 Markdown ↗</a>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-num"><span>CH 02</span><span>高频 80%</span></div>
+            <h3>高频常用命令速查</h3>
+            <p>CLI、<code>ratatui</code> TUI 快捷键、守护进程/隧道、Control Mesh 与 <code>cargo x</code> 速查卡片。</p>
+            <div class="card-foot">
+              <a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/guide/02-common-commands.md" target="_blank" rel="noopener noreferrer">阅读 Markdown ↗</a>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-num"><span>CH 03</span><span>全量字典</span></div>
+            <h3>命令、路由与配置参考手册</h3>
+            <p>6 个程序全部参数、HTTP/SSE/WS/UDS 端点、深链、全量环境变量、9 种语言包与退出码。</p>
+            <div class="card-foot">
+              <a class="text-link" href="pages/commands.html">交互式检索 →</a>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-num"><span>CH 04</span><span>原理深解</span></div>
+            <h3>核心功能深解</h3>
+            <p>WAL 脱离存活、L0–L5/R0–R5、飞书乐观队列、12 类阅读器、17 表 Mesh、<code>elide</code> 与路线图边界。</p>
+            <div class="card-foot">
+              <a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/guide/04-features-deep-dive.md" target="_blank" rel="noopener noreferrer">阅读 Markdown ↗</a>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-num"><span>CH 05</span><span>实战闭环</span></div>
+            <h3>Hacos in Action 实战演练</h3>
+            <p>覆盖 TUI 审批、飞书零外发草稿、Mesh 脱敏补丁、隧道移动审批 + Office 与 PR 审查五套演练。</p>
+            <div class="card-foot">
+              <a class="text-link" href="pages/guide.html#in-action">查看实战步骤 →</a>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-num"><span>CH 06</span><span>工程权衡</span></div>
+            <h3>经典技术案例剖析</h3>
+            <p>按「现象 → 根因 → 权衡 → 防线与验证」深度复盘五个不可妥协的核心架构决策。</p>
+            <div class="card-foot">
+              <a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/guide/06-case-studies.md" target="_blank" rel="noopener noreferrer">阅读 Markdown ↗</a>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-num"><span>CH 07</span><span>配方与排障</span></div>
+            <h3>团队配方与故障排障手册</h3>
+            <p>4 套可直接落地的团队配置配方 + 覆盖 12 类高频问题的症状/根因/排查/修复矩阵。</p>
+            <div class="card-foot">
+              <a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/guide/07-scenarios-and-troubleshooting.md" target="_blank" rel="noopener noreferrer">阅读 Markdown ↗</a>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-num"><span>SPECS 01–11</span><span>设计总索引</span></div>
+            <h3>架构规格与路线图</h3>
+            <p>11 份系统架构设计规格、OpenAPI 契约与按角色推荐的阅读路径导航。</p>
+            <div class="card-foot">
+              <a class="text-link" href="pages/guide.html">进入手册中心 →</a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="shell">
+      <div class="footer-inner">
+        <div class="footer-links">
+          <a href="index.html">首页</a>
+          <a href="pages/guide.html">使用手册</a>
+          <a href="pages/commands.html">命令与路由</a>
+          <a href="pages/architecture.html">架构与安全</a>
+          <a href="https://github.com/liuchong/Hacos" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
+          <a href="https://github.com/liuchong/Hacos/blob/master/LICENSE" target="_blank" rel="noopener noreferrer">1PL-1.0 许可证</a>
+          <a href="https://github.com/liuchong/Hacos/blob/master/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">第三方声明</a>
+        </div>
+        <span class="eli-status" data-eli-status data-eli-ready="false" role="status">
+          <span class="eli-dot" aria-hidden="true"></span>
+          <span data-eli-status-text>Eliscript 0.1.4 · 正在编译 pages/site.eli…</span>
+        </span>
+      </div>
+      <p class="footer-note">Hacos v0.0.1 · 本站交互逻辑完全使用 Eliscript 源码（<code>docs/pages/site.eli</code>）编写，由浏览器在线实时编译运行，仓库不提交预编译 JS。</p>
+    </div>
+  </footer>
+
+  <script type="text/eliscript" src="pages/site.eli"></script>
+  <script type="module">
+    try {
+      const base = "https://unpkg.com/eliscript@0.1.4";
+      const { mountEliscriptScripts } = await import(`${base}/dist/browser/host.mjs`);
+      await mountEliscriptScripts(document);
+    } catch (error) {
+      const status = document.querySelector("[data-eli-status-text]");
+      if (status) status.textContent = "静态视图 · 浏览器端 Eliscript 加载失败";
+      console.error("Eliscript site initialization failed", error);
+    }
+  </script>
+</body>
+</html>

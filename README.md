@@ -8,6 +8,7 @@
   <p><strong>Harmonic Agent Concord Operating System · v0.0.1</strong></p>
 
   <p>
+    <a href="https://liuchong.github.io/Hacos/">在线站点</a> ·
     <a href="#工作原理一览">工作原理</a> ·
     <a href="#2-分钟快速上手">2 分钟快启</a> ·
     <a href="#高频命令速查">高频速查</a> ·

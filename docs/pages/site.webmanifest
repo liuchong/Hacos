@@ -1,0 +1,16 @@
+{
+  "name": "Hacos — Harmonic Agent Concord Operating System",
+  "short_name": "Hacos",
+  "description": "面向人类与多引擎智能体的统一协同工作台与控制系统（Rust 2024 + Eliscript）",
+  "start_url": "../index.html",
+  "display": "standalone",
+  "background_color": "#090d16",
+  "theme_color": "#0234C0",
+  "icons": [
+    {
+      "src": "./assets/logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

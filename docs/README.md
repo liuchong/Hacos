@@ -2,7 +2,7 @@
 
 本目录汇总 **Hacos（v0.0.1）** 的渐进式七章使用手册、11 份统一系统架构设计规格与演进路线图，完整覆盖 Rust 2024 后端核心与服务端（39 个工作区 crate：`core/`、`runtime/`、`fabric/`、`channels/`、`review/`、`edge/`、`server/`、`apps/`、`tools/`）、Eliscript（`.eli`/`.elx`）跨端界面与 `elide` 原生原语（`ui/{elide,theme,bridge,kit,reader,app,build,locales}`），以及原生桌面、移动端与 IDE 扩展宿主（`apps/hacos-desktop` + `native/macos/`、`mobile/`、`sdks/vscode/`）。
 
-每份文档均严格区分**当前仓库已交付实现**与**规划演进方向**，完整演进矩阵见 [**`docs/roadmap.md`**](./roadmap.md)。
+每份文档均严格区分**当前仓库已交付实现**与**规划演进方向**，完整演进矩阵见 [**`docs/roadmap.md`**](./roadmap.md)；基于 `docs/` 构建、由浏览器在线实时编译 Eliscript 的项目展示站见 [**在线站点**](https://liuchong.github.io/Hacos/)（源码入口 [`docs/index.html`](./index.html) 与 [`docs/pages/site.eli`](./pages/site.eli)）。
 
 ---
 

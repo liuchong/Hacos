@@ -32,6 +32,7 @@
 
 ## 配套规格、契约与端侧指南
 
+- **在线展示站（Eliscript GitHub Pages）**：[https://liuchong.github.io/Hacos/](https://liuchong.github.io/Hacos/)（源码入口 [`docs/index.html`](../index.html)）
 - **仓库首页**：[README.md](../../README.md)
 - **统一架构规格总索引（`01–11`）**：[docs/README.md](../README.md) · [能力全景与演进路线图](../roadmap.md)
 - **协议 Schema 与 OpenAPI 契约**：[`server/schemas/`](../../server/schemas/) · [openapi.json](../api/openapi.json)

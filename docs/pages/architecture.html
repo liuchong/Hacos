@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark" data-channel="stable">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>架构分层、39-Crate 地图与安全防线｜Hacos</title>
+  <meta name="description" content="Hacos 系统架构与安全防线：39 个 Rust 2024 工作区 crate 分层检索、L0–L5 上下文、R0–R5 风险谱系、10 条系统不变量、17 表 Control Mesh、12 类阅读器与路线图边界。">
+  <meta name="theme-color" content="#0234C0">
+  <meta name="color-scheme" content="dark light">
+  <link rel="manifest" href="site.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="styles.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "eliscript/platform/browser": "https://unpkg.com/eliscript@0.1.4/platform/browser.mjs",
+        "eliscript/": "https://unpkg.com/eliscript@0.1.4/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳到主要内容</a>
+
+  <header class="site-header">
+    <div class="shell nav-bar">
+      <a class="brand" href="../index.html" aria-label="返回 Hacos 首页">
+        <img class="brand-mark logo-light" src="assets/logo.svg" alt="" width="32" height="32">
+        <img class="brand-mark logo-dark" src="assets/logo-dark.svg" alt="" width="32" height="32">
+        <span class="brand-name">Hacos</span>
+        <span class="brand-ver">v0.0.1</span>
+      </a>
+
+      <nav class="site-nav" id="site-navigation" aria-label="主导航" data-navigation data-open="false">
+        <a href="../index.html">概览</a>
+        <a href="guide.html">使用手册</a>
+        <a href="commands.html">命令与路由</a>
+        <a href="architecture.html" aria-current="page">架构与安全</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button type="button" class="ctrl-btn" data-channel-toggle data-eli-control disabled>
+          <span class="ctrl-dot" aria-hidden="true"></span>
+          <span data-channel-toggle-label>Stable #0234C0</span>
+        </button>
+        <button type="button" class="ctrl-btn" data-theme-toggle data-eli-control disabled>浅色模式</button>
+        <a class="nav-github" href="https://github.com/liuchong/Hacos" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        <button type="button" class="menu-toggle" aria-label="展开导航菜单" aria-expanded="false" aria-controls="site-navigation" data-menu-toggle data-eli-control disabled>☰</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="page-hero">
+      <div class="shell">
+        <p class="eyebrow">Rust 2024 × Eliscript 纯双栈 · 39 Crates</p>
+        <h1>系统架构、安全不变量与模块边界</h1>
+        <p>所有模块均受 10 条系统不变量、L0–L5 确定性上下文层级、R0–R5 风险审批谱系以及纯栈文件门禁（<code>max 5 JS files / 150 LOC</code>）约束。</p>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="workspace-title">
+      <div class="shell" data-filter-group>
+        <div class="section-head">
+          <div>
+            <span class="section-kicker">39 个 Rust Crate + Eliscript 前端分层</span>
+            <h2 id="workspace-title">工作区模块地图</h2>
+          </div>
+          <span class="filter-meta" data-filter-count>显示 10 / 10 项</span>
+        </div>
+
+        <div class="filter-bar">
+          <div class="tab-list" style="margin-bottom:0;" role="group" aria-label="按层级筛选模块">
+            <button type="button" class="chip-btn" data-filter-btn="all" aria-pressed="true" data-eli-control disabled>全部层级</button>
+            <button type="button" class="chip-btn" data-filter-btn="core" aria-pressed="false" data-eli-control disabled>内核与运行时</button>
+            <button type="button" class="chip-btn" data-filter-btn="fabric" aria-pressed="false" data-eli-control disabled>Mesh 与通道</button>
+            <button type="button" class="chip-btn" data-filter-btn="cloud" aria-pressed="false" data-eli-control disabled>云端与审查</button>
+            <button type="button" class="chip-btn" data-filter-btn="surface" aria-pressed="false" data-eli-control disabled>端侧与工具</button>
+          </div>
+          <div class="search-wrap">
+            <input type="search" class="search-input" placeholder="筛选 crate 或目录名（如 local-reader、elide、federation）…" aria-label="筛选工作区模块" data-filter-search data-eli-control disabled>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <article class="card" data-filter-item data-filter-cat="core" data-filter-keywords="domain-proto schema-codegen openapi dto">
+            <div class="card-num"><span>core/</span><span>2 crates</span></div>
+            <h3>契约与唯一代码生成</h3>
+            <p><code>domain-proto</code>（品牌常量、CORS 白名单、脱敏规则、生成 DTO）与 <code>schema-codegen</code>（从 <code>server/schemas/</code> 同步产出 Rust、OpenAPI 与 <code>.eli</code> 绑定）。</p>
+          </article>
+
+          <article class="card" data-filter-item data-filter-cat="core" data-filter-keywords="workspace-session agent-engine llm-gateway local-reader pty-daemon sandbox-exec tool-runtime mcp-host memory-store patch-engine skill-engine">
+            <div class="card-num"><span>runtime/</span><span>12 crates</span></div>
+            <h3>本地代理运行时与三重护栏</h3>
+            <p><code>workspace-session</code>、<code>agent-engine</code>、<code>agent-protocol</code>、<code>llm-gateway</code>、<code>local-reader</code>（12 类）、<code>pty-daemon</code>、<code>sandbox-exec</code>（Seatbelt/Landlock/WASM）、<code>tool-runtime</code>、<code>mcp-host</code>、<code>memory-store</code>、<code>patch-engine</code>、<code>skill-engine</code>。</p>
+          </article>
+
+          <article class="card" data-filter-item data-filter-cat="fabric" data-filter-keywords="control-mesh collab-client tunnel-relay federation-hub shared-rooms wire-protocol">
+            <div class="card-num"><span>fabric/</span><span>6 crates</span></div>
+            <h3>控制面、隧道、联邦与共享房间</h3>
+            <p><code>control-mesh</code>（17 表 + GEPO 0.2）、<code>collab-client</code>、<code>tunnel-relay</code>（<code>/t/{route_id}</code>）、<code>federation-hub</code>（Ed25519 ±60s）、<code>shared-rooms</code> 与 <code>wire-protocol</code>（5 行 <code>MDP/1.1</code> 信封与脱敏）。</p>
+          </article>
+
+          <article class="card" data-filter-item data-filter-cat="fabric" data-filter-keywords="channel-lark channel-mail channel-wechat channel-web edge 乐观写队列">
+            <div class="card-num"><span>channels/ + edge/</span><span>5 crates</span></div>
+            <h3>IM 通道与外部 AI 适配器</h3>
+            <p><code>channel-lark</code>（全栈飞书通道与按会话串行乐观写队列）、演进中的 <code>channel-{mail,wechat,web}</code>，以及 <code>edge/</code> 本机外部进程无 UI 模拟适配器。</p>
+          </article>
+
+          <article class="card" data-filter-item data-filter-cat="cloud" data-filter-keywords="api-gateway job-queue kb-gateway personal-vault state-store">
+            <div class="card-num"><span>server/</span><span>5 crates</span></div>
+            <h3>云端协作中枢核心组件</h3>
+            <p><code>state-store</code>（WAL SQLite 持久层）、<code>api-gateway</code>、<code>job-queue</code>、<code>kb-gateway</code>（知识库 OAuth）与 <code>personal-vault</code>（凭据加密隔离）。</p>
+          </article>
+
+          <article class="card" data-filter-item data-filter-cat="cloud" data-filter-keywords="github-client pr-review hacos-review">
+            <div class="card-num"><span>review/</span><span>2 crates</span></div>
+            <h3>零执行 PR 自动审查内核</h3>
+            <p><code>github-client</code>（GitHub App RSA 认证）与 <code>pr-review</code>（去重 <code>FindingLedger</code>、隐藏 HTML marker 幂等 <code>COMMENT</code> 与 L1 补丁校验）。</p>
+          </article>
+
+          <article class="card" data-filter-item data-filter-cat="surface" data-filter-keywords="hacosd hacos-cli hacos-desktop hacos-server hacos-review">
+            <div class="card-num"><span>apps/</span><span>5 crates</span></div>
+            <h3>五个正式可执行程序</h3>
+            <p><code>hacosd</code>（唯一本地守护进程）、<code>hacos</code>（CLI + <code>ratatui</code> TUI）、<code>hacos-desktop</code>（<code>tao</code> + <code>wry</code> + CDP + Swift CU）、<code>hacos-hub</code> 与 <code>hacos-review</code>。</p>
+          </article>
+
+          <article class="card" data-filter-item data-filter-cat="surface" data-filter-keywords="hacos-dev hacos-x cargo-x verify">
+            <div class="card-num"><span>tools/</span><span>2 crates</span></div>
+            <h3>工程任务与纯栈门禁</h3>
+            <p><code>hacos-dev</code>（品牌资产、Schema 代码生成、语言包同步、预推送安全门禁与发布打包）和锁定 <code>cargo-x = 0.4.2</code> 的 <code>hacos-x</code>。</p>
+          </article>
+
+          <article class="card" data-filter-item data-filter-cat="surface" data-filter-keywords="ui elide theme bridge kit reader app locales 190 表情">
+            <div class="card-num"><span>ui/</span><span>Eliscript + elide</span></div>
+            <h3>跨端纯 Eliscript 界面与 <code>elide</code> 六包</h3>
+            <p><code>elide/{core,dom,compiler,router,virtual,overlay}</code>（独立 <code>0PL-1.0</code>）、9 种内置语言包、190 枚本地矢量飞书动效表情、12 类只读渲染器与双轨 IM/工作台界面。</p>
+          </article>
+
+          <article class="card" data-filter-item data-filter-cat="surface" data-filter-keywords="mobile capacitor android ios vscode native macos swift">
+            <div class="card-num"><span>mobile/ + sdks/vscode/ + native/macos/</span><span>多宿主端侧</span></div>
+            <h3>原生移动、IDE 扩展与 macOS 辅助</h3>
+            <p>Capacitor 7 Android/iOS（含 <code>PushCryptoDecryptor</code>）、纯 Eliscript VS Code 扩展与 <code>HacosComputerUse.swift</code>（<code>AXUIElement</code> 语义操作与密码框物理隔离）。</p>
+          </article>
+        </div>
+        <p class="empty-state" data-filter-empty hidden>没有匹配的模块。</p>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="security-title">
+      <div class="shell" data-tab-group>
+        <div class="section-head">
+          <div>
+            <span class="section-kicker">安全模型与纵深防御</span>
+            <h2 id="security-title">L0–L5 上下文、R0–R5 风险谱系、17 表 Mesh 与 12 类阅读器</h2>
+          </div>
+          <p class="section-desc">规则遵循 <code>builtin → user → team → project → directory</code> 逐层收紧铁律，绝不允许下层放宽上层安全底线。</p>
+        </div>
+
+        <div class="tab-list" role="tablist" aria-label="安全与数据结构维度">
+          <button type="button" class="tab-btn" role="tab" aria-selected="true" data-tab-target="sec-ctx">L0–L5 上下文层级</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="sec-risk">R0–R5 风险审批</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="sec-mesh">17 表 Control Mesh &amp; 6 UDS</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="sec-reader">12 类 ReaderKind 限额</button>
+        </div>
+
+        <div class="data-table-wrap" role="tabpanel" data-tab-panel="sec-ctx">
+          <table class="data-table">
+            <thead><tr><th>层级</th><th>来源</th><th>覆盖与裁剪铁律</th></tr></thead>
+            <tbody>
+              <tr><td><span class="badge badge--danger">L0</span></td><td>系统安全不变量与运行模式硬边界（如 <code>plan</code> 禁写）</td><td><strong>最高优先级，永不裁剪、永不被覆盖</strong></td></tr>
+              <tr><td><span class="badge badge--warn">L1</span></td><td>全局用户规则（<code>~/.agents/AGENTS.md</code>）与全局 Skill 摘要</td><td>仅允许收紧策略，不得突破 L0</td></tr>
+              <tr><td><span class="badge badge--accent">L2</span></td><td>团队/项目规则与仓内逐级 <code>AGENTS.md</code></td><td>冲突时以更严格的权限规则胜出</td></tr>
+              <tr><td><span class="badge">L3</span></td><td>当前会话角色（5 种）与模式（<code>build</code>/<code>plan</code>/<code>review</code>）</td><td>决定当轮可见工具子集</td></tr>
+              <tr><td><span class="badge">L4</span></td><td>即时上下文（选中代码、12 类阅读器、浏览器、IM 线程切片）</td><td>超预算时按相关性裁剪</td></tr>
+              <tr><td><span class="badge">L5</span></td><td>对话回合历史与 Checkpoint 摘要</td><td>优先裁剪压缩；<code>OutputSpillGuard</code>（64 KiB）自动落盘留锚点</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="data-table-wrap" role="tabpanel" data-tab-panel="sec-risk" hidden>
+          <table class="data-table">
+            <thead><tr><th>风险等级</th><th>典型操作</th><th>执行门禁</th></tr></thead>
+            <tbody>
+              <tr><td><span class="badge badge--ok">R0</span></td><td>只读文件检索、目录查看、阅读器预览</td><td>免审批直接放行</td></tr>
+              <tr><td><span class="badge badge--ok">R1</span></td><td>授权工作区内常规代码编辑与受控补丁</td><td>按会话策略放行（<code>plan</code> 模式硬拦截）</td></tr>
+              <tr><td><span class="badge badge--accent">R2</span></td><td>工作区内常规构建、测试与只读命令</td><td>按会话策略放行或首次确认</td></tr>
+              <tr><td><span class="badge badge--warn">R3</span></td><td>越界路径读写、macOS Computer Use 界面操控</td><td>强制人工显式审批</td></tr>
+              <tr><td><span class="badge badge--warn">R4</span></td><td>对外发 IM 消息、Git 推送、调用外部 Webhook</td><td>强制人工显式审批</td></tr>
+              <tr><td><span class="badge badge--danger">R5</span></td><td>不可逆删除、高敏凭据读取与破坏性系统操作</td><td>默认拦截或最高级显式审批</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="data-table-wrap" role="tabpanel" data-tab-panel="sec-mesh" hidden>
+          <table class="data-table">
+            <thead><tr><th>分组</th><th><code>mesh.sqlite</code> 表清单（17 张） / UDS 路径</th><th>职责边界</th></tr></thead>
+            <tbody>
+              <tr><td><strong>连接与身份</strong></td><td><code>im_connections</code> · <code>mesh_agents</code> · <code>mesh_edges</code></td><td>记录 IM 连接、本机/外部 Agent 与拓扑连线</td></tr>
+              <tr><td><strong>订阅与规则</strong></td><td><code>subscription_groups</code> · <code>subscriptions</code> · <code>session_rules</code> · <code>opening_templates</code> · <code>trigger_filters</code></td><td><code>revision</code> 乐观锁、1..64 递归谓词、Dry-Run 与 2 套内置开场模板</td></tr>
+              <tr><td><strong>投递与回执</strong></td><td><code>reply_contexts</code> · <code>dispatch_contexts</code> · <code>deliveries</code> · <code>work_marks</code> · <code>im_events</code></td><td>原路回发上下文、投递台账与共享 <code>Working</code> 表情引用计数</td></tr>
+              <tr><td><strong>合规与督工</strong></td><td><code>recipient_policies</code> · <code>recipient_optouts</code> · <code>echo_index</code> · <code>session_supervisions</code></td><td>接收方策略/退订隔离、防回声去重与空闲会话督工</td></tr>
+              <tr><td><strong>6 组本地 UDS</strong></td><td><code>state/mesh.sock</code> + <code>desktop/{control,im,browser,room,model}.sock</code></td><td>父目录严格 <code>0700</code>，套接字与 <code>daemon.json</code> 严格 <code>0600</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="data-table-wrap" role="tabpanel" data-tab-panel="sec-reader" hidden>
+          <table class="data-table">
+            <thead><tr><th>分组</th><th>精确 <code>ReaderKind</code>（共 12 类）</th><th>解析实现与内置安全上限</th></tr></thead>
+            <tbody>
+              <tr><td><strong>开发文本</strong></td><td><code>code</code> · <code>markdown</code> · <code>diff</code> · <code>json</code> · <code>csv</code>（含 TSV）</td><td>默认单次切片 <code>400</code> 行（硬限 <code>[1, 5000]</code>）；UI 侧为 Markdown 叠加 Mermaid、KaTeX 与 <code>PatchMark</code></td></tr>
+              <tr><td><strong>办公文档</strong></td><td><code>pdf</code> · <code>docx</code> · <code>xlsx</code> · <code>pptx</code></td><td><code>lopdf</code> 抽取 PDF；<code>zip</code> 解包 Office XML 提取结构化正文与行动清单</td></tr>
+              <tr><td><strong>媒体与二进制</strong></td><td><code>image</code> · <code>audio_video</code> · <code>binary_hex</code></td><td>单文件默认上限 <code>16 MiB</code>；图片内联上限 <code>2 MiB</code>；Hex 转储上限 <code>2048 B</code>；未知 URL scheme 一律阻断</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="invariants-title">
+      <div class="shell grid-2">
+        <div class="card">
+          <div class="card-num"><span>十条系统不变量</span><span>第 1 章 1.4 节</span></div>
+          <h3 id="invariants-title">全仓不可妥协的工程底线</h3>
+          <ol class="bullet-list">
+            <li><strong>凭据不出边界</strong>：钥匙串或 <code>0600</code> 受控存储，经 <code>model.sock</code> 隔离注入。</li>
+            <li><strong>副作用可归因</strong>：写盘、命令、IM 外发与 PR 评论全部绑定会话与工具记录。</li>
+            <li><strong>审批先于执行</strong>：<code>R3–R5</code> 强制策略校验或人工批准。</li>
+            <li><strong>上下文确定性分层</strong>：按 <code>L0–L5</code> 装配，裁剪绝不冲掉 <code>L0</code>。</li>
+            <li><strong>规则收敛优先</strong>：只允许收紧，禁止下层放宽上层底线。</li>
+            <li><strong>单会话单主循环</strong>：并发工作用 Worktree、Rooms 或多节点拆分。</li>
+            <li><strong>实时路径边界</strong>：<code>realpath</code> 防软链逃逸，屏蔽 <code>.git/</code>、<code>.env*</code> 与私钥。</li>
+            <li><strong>任意时刻可停止与重连</strong>：单调 SSE 游标 + PTY 环形缓冲。</li>
+            <li><strong>事件即事实</strong>：<code>hacosd</code> 为唯一权威源，端侧仅为订阅视图。</li>
+            <li><strong>先发现再调度</strong>：所有 UDS、适配器和 Hub 均经契约与鉴权接入。</li>
+          </ol>
+        </div>
+
+        <div class="card">
+          <div class="card-num"><span>交付边界</span><span>docs/roadmap.md</span></div>
+          <h3>当前底座实现 vs 路线图演进</h3>
+          <ul class="bullet-list">
+            <li><span class="badge badge--ok">已交付</span> <code>hacosd</code> 单写者 WAL + 6 UDS、<code>hacos</code> CLI/TUI、<code>hacos-desktop</code>（含 Swift CU + CDP）、纯 Eliscript <code>elide</code> UI 与 9 语言。</li>
+            <li><span class="badge badge--ok">已交付</span> 飞书双轨 IM、乐观写队列、190 动效表情、零外发 Inline AI、17 表 Control Mesh、GEPO 0.2 与 Shared Rooms。</li>
+            <li><span class="badge badge--ok">已交付</span> <code>hacos-hub</code>、<code>/t/{route_id}</code> 反向隧道、Ed25519 联邦、<code>PushCrypto v1</code>、Capacitor 7 移动端与零执行 <code>hacos-review</code>。</li>
+            <li><span class="badge badge--warn">规划中</span> 集群 DAG 任务编排（<code>ClusterRun</code>/<code>TaskNode</code>）、一等 Workgroup/Swarm 与独立 Evaluator 验收闭环（设计 <code>07</code>）。</li>
+            <li><span class="badge badge--warn">规划中</span> 多用户团队服务器与 Guest Mode 只读链接、<code>channel-{mail,wechat,web}</code> 完整外部适配、双向 Office 批注导出与生产推送密钥流水线。</li>
+          </ul>
+          <div class="card-foot">
+            <a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/roadmap.md" target="_blank" rel="noopener noreferrer">阅读完整路线图 ↗</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="shell">
+      <div class="footer-inner">
+        <div class="footer-links">
+          <a href="../index.html">首页</a>
+          <a href="guide.html">使用手册</a>
+          <a href="commands.html">命令与路由</a>
+          <a href="architecture.html">架构与安全</a>
+          <a href="https://github.com/liuchong/Hacos" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
+        </div>
+        <span class="eli-status" data-eli-status data-eli-ready="false" role="status">
+          <span class="eli-dot" aria-hidden="true"></span>
+          <span data-eli-status-text>Eliscript 0.1.4 · 正在编译 site.eli…</span>
+        </span>
+      </div>
+    </div>
+  </footer>
+
+  <script type="text/eliscript" src="site.eli"></script>
+  <script type="module">
+    try {
+      const base = "https://unpkg.com/eliscript@0.1.4";
+      const { mountEliscriptScripts } = await import(`${base}/dist/browser/host.mjs`);
+      await mountEliscriptScripts(document);
+    } catch (error) {
+      const status = document.querySelector("[data-eli-status-text]");
+      if (status) status.textContent = "静态视图 · 浏览器端 Eliscript 加载失败";
+      console.error("Eliscript site initialization failed", error);
+    }
+  </script>
+</body>
+</html>

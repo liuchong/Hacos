@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark" data-channel="stable">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>使用手册与 In Action 实战｜Hacos</title>
+  <meta name="description" content="Hacos 渐进式七章使用手册、按角色推荐阅读路径、五套 Hacos in Action 端到端实战演练与 11 份系统架构设计索引。">
+  <meta name="theme-color" content="#0234C0">
+  <meta name="color-scheme" content="dark light">
+  <link rel="manifest" href="site.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="styles.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "eliscript/platform/browser": "https://unpkg.com/eliscript@0.1.4/platform/browser.mjs",
+        "eliscript/": "https://unpkg.com/eliscript@0.1.4/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳到主要内容</a>
+
+  <header class="site-header">
+    <div class="shell nav-bar">
+      <a class="brand" href="../index.html" aria-label="返回 Hacos 首页">
+        <img class="brand-mark logo-light" src="assets/logo.svg" alt="" width="32" height="32">
+        <img class="brand-mark logo-dark" src="assets/logo-dark.svg" alt="" width="32" height="32">
+        <span class="brand-name">Hacos</span>
+        <span class="brand-ver">v0.0.1</span>
+      </a>
+
+      <nav class="site-nav" id="site-navigation" aria-label="主导航" data-navigation data-open="false">
+        <a href="../index.html">概览</a>
+        <a href="guide.html" aria-current="page">使用手册</a>
+        <a href="commands.html">命令与路由</a>
+        <a href="architecture.html">架构与安全</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button type="button" class="ctrl-btn" data-channel-toggle data-eli-control disabled>
+          <span class="ctrl-dot" aria-hidden="true"></span>
+          <span data-channel-toggle-label>Stable #0234C0</span>
+        </button>
+        <button type="button" class="ctrl-btn" data-theme-toggle data-eli-control disabled>浅色模式</button>
+        <a class="nav-github" href="https://github.com/liuchong/Hacos" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        <button type="button" class="menu-toggle" aria-label="展开导航菜单" aria-expanded="false" aria-controls="site-navigation" data-menu-toggle data-eli-control disabled>☰</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="page-hero">
+      <div class="shell">
+        <p class="eyebrow">docs/guide/ · 渐进式技术图书七章</p>
+        <h1>从三分钟上手到掌控全局的使用手册</h1>
+        <p>选择你的角色高亮推荐阅读顺序，直接翻阅每章完整 Markdown 文档，或在下方切换五套 <strong>Hacos in Action</strong> 闭环实战演练。</p>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="role-path-title">
+      <div class="shell">
+        <div class="section-head">
+          <div>
+            <span class="section-kicker">按角色选择阅读路径</span>
+            <h2 id="role-path-title">七章手册目录</h2>
+          </div>
+          <p class="section-desc" data-role-summary>显示全部 7 章渐进式手册，按编号顺次阅读。</p>
+        </div>
+
+        <div class="tab-list" role="group" aria-label="按角色高亮推荐章节">
+          <button type="button" class="chip-btn" data-role-path="all" aria-pressed="true" data-eli-control disabled>全部章节</button>
+          <button type="button" class="chip-btn" data-role-path="starter" aria-pressed="false" data-eli-control disabled>初次上手（01 → 02 → 05）</button>
+          <button type="button" class="chip-btn" data-role-path="engineer" aria-pressed="false" data-eli-control disabled>一线研发（02 → 04 → 05 → 06）</button>
+          <button type="button" class="chip-btn" data-role-path="integrator" aria-pressed="false" data-eli-control disabled>外部接入（03 → 04 → 05）</button>
+          <button type="button" class="chip-btn" data-role-path="ops" aria-pressed="false" data-eli-control disabled>运维与架构（01 → 03 → 06 → 07）</button>
+        </div>
+
+        <div class="grid-3">
+          <article class="card" data-chapter-id="01">
+            <div class="card-num"><span>第 1 章</span><span class="step-badge" data-step-badge hidden></span></div>
+            <h3>认识 Hacos 与两分钟快速上手</h3>
+            <p>建立心智模型：痛点对比、39-crate 架构分层、6 种运行形态、10 条系统不变量、<code>~/.hacos</code> 权限与冷启预检。</p>
+            <div class="card-foot">
+              <code>01-introduction.md</code>
+              <a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/guide/01-introduction.md" target="_blank" rel="noopener noreferrer">阅读 ↗</a>
+            </div>
+          </article>
+
+          <article class="card" data-chapter-id="02">
+            <div class="card-num"><span>第 2 章</span><span class="step-badge" data-step-badge hidden></span></div>
+            <h3>高频常用命令速查</h3>
+            <p>日常 80% 场景卡片：<code>hacos</code> CLI、<code>ratatui</code> TUI 快捷键、三通道桌面、反向隧道、Control Mesh 与 <code>cargo x</code>。</p>
+            <div class="card-foot">
+              <code>02-common-commands.md</code>
+              <a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/guide/02-common-commands.md" target="_blank" rel="noopener noreferrer">阅读 ↗</a>
+            </div>
+          </article>
+
+          <article class="card" data-chapter-id="03">
+            <div class="card-num"><span>第 3 章</span><span class="step-badge" data-step-badge hidden></span></div>
+            <h3>完整命令、路由与配置参考手册</h3>
+            <p>零遗漏字典：全部 6 个程序开关默认值、HTTP/SSE/WS/UDS 路由、深链、全量环境变量、9 种语言与退出码。</p>
+            <div class="card-foot">
+              <code>03-command-and-config-reference.md</code>
+              <a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/guide/03-command-and-config-reference.md" target="_blank" rel="noopener noreferrer">阅读 ↗</a>
+            </div>
+          </article>
+
+          <article class="card" data-chapter-id="04">
+            <div class="card-num"><span>第 4 章</span><span class="step-badge" data-step-badge hidden></span></div>
+            <h3>核心功能深解</h3>
+            <p>深入守护进程脱离存活、L0–L5 与三重护栏、R0–R5、飞书乐观队列、12 类 <code>ReaderKind</code>、17 表 Mesh 与 <code>elide</code>。</p>
+            <div class="card-foot">
+              <code>04-features-deep-dive.md</code>
+              <a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/guide/04-features-deep-dive.md" target="_blank" rel="noopener noreferrer">阅读 ↗</a>
+            </div>
+          </article>
+
+          <article class="card" data-chapter-id="05">
+            <div class="card-num"><span>第 5 章</span><span class="step-badge" data-step-badge hidden></span></div>
+            <h3>Hacos in Action 实战演练</h3>
+            <p>五个完整闭环演练：终端只读审批、飞书群内零外发草稿、Mesh 补丁交接、隧道移动审批 + Office、隔离 PR 审查。</p>
+            <div class="card-foot">
+              <code>05-in-action.md</code>
+              <a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/guide/05-in-action.md" target="_blank" rel="noopener noreferrer">阅读 ↗</a>
+            </div>
+          </article>
+
+          <article class="card" data-chapter-id="06">
+            <div class="card-num"><span>第 6 章</span><span class="step-badge" data-step-badge hidden></span></div>
+            <h3>经典技术案例剖析</h3>
+            <p>五场硬核工程复盘：单写者 WAL、Inline AI 物理三隔离、双侧密钥阻断、Schema 零漂移 + 虚拟列表、PR 零信任。</p>
+            <div class="card-foot">
+              <code>06-case-studies.md</code>
+              <a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/guide/06-case-studies.md" target="_blank" rel="noopener noreferrer">阅读 ↗</a>
+            </div>
+          </article>
+
+          <article class="card" data-chapter-id="07">
+            <div class="card-num"><span>第 7 章</span><span class="step-badge" data-step-badge hidden></span></div>
+            <h3>团队场景配方与故障排障手册</h3>
+            <p>个人本地、自托管 Hub + Caddy + <code>systemd</code>、办公协同与贡献者 CI 四套配方 + 12 类高频排障矩阵。</p>
+            <div class="card-foot">
+              <code>07-scenarios-and-troubleshooting.md</code>
+              <a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/guide/07-scenarios-and-troubleshooting.md" target="_blank" rel="noopener noreferrer">阅读 ↗</a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="in-action" aria-labelledby="action-title">
+      <div class="shell" data-tab-group>
+        <div class="section-head">
+          <div>
+            <span class="section-kicker">Hacos in Action · 第 5 章精选</span>
+            <h2 id="action-title">五套端到端闭环演练</h2>
+          </div>
+          <p class="section-desc">每套演练均基于真实命令与已验证行为，可直接复制到终端复现。</p>
+        </div>
+
+        <div class="tab-list" role="tablist" aria-label="实战演练场景">
+          <button type="button" class="tab-btn" role="tab" aria-selected="true" data-tab-target="act-tui">5.1 终端 TUI 与审批</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="act-lark">5.2 飞书零外发草稿</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="act-mesh">5.3 Mesh 脱敏交接</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="act-mobile">5.4 隧道审批与 Office</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="act-pr">5.5 零执行 PR 审查</button>
+        </div>
+
+        <article class="workbench-panel" role="tabpanel" data-tab-panel="act-tui">
+          <div>
+            <h3>Workspace &amp; TUI in Action</h3>
+            <p>在无 GUI 终端启动 <code>hacosd</code>，先以只读 <code>plan</code> 模式扫描边界风险，再切回 <code>build</code> 模式在 <code>ratatui</code> TUI 中审批、对照 Diff 并导出完整会话转录。</p>
+            <ul class="bullet-list">
+              <li><code>hacosd --check-init</code> 初始化 17 表控制面并写入 2 套内置模板；</li>
+              <li><code>--mode plan</code> 在 <code>L0</code> 层硬阻断任何写文件工具；</li>
+              <li>TUI 中按 <code>a</code> / <code>s</code> / <code>d</code> 处理权限弹窗，按 <code>Ctrl+D</code> 查看 Diff，按 <code>Ctrl+Q</code> 退出而守护进程不断连。</li>
+            </ul>
+          </div>
+          <div class="terminal-box">
+            <div class="terminal-bar">
+              <span>端到端命令流</span>
+              <button type="button" class="copy-btn" data-copy-target="#act-cmd-1" data-eli-control disabled>复制</button>
+            </div>
+            <pre class="terminal-pre"><code id="act-cmd-1">hacosd --check-init
+hacosd --listen 127.0.0.1:4096
+hacos run "梳理鉴权中间件边界风险" --workspace /path/to/repo --role reviewer --mode plan
+hacos tui
+hacos session export &lt;SESSION_ID&gt; &gt; auth-audit.json</code></pre>
+          </div>
+        </article>
+
+        <article class="workbench-panel" role="tabpanel" data-tab-panel="act-lark" hidden>
+          <div>
+            <h3>Lark &amp; Inline AI in Action</h3>
+            <p>在 <code>💬 真实 IM</code> 轨道引用 1–3 条群内异常讨论，唤起独立库 <code>ImInlineAiCardElx</code> 做本地代码归因并只填草稿，人工审阅后经乐观队列发出。</p>
+            <ul class="bullet-list">
+              <li>上下文独立落库 <code>~/.hacos/desktop/inline-tasks.sqlite</code>；</li>
+              <li>工具集物理剔除发送接口，仅开放 <code>draft_reply</code>；</li>
+              <li>人类点击发送后由 <code>optimistic_queue.rs</code> 串行对账并支持失败自动回滚。</li>
+            </ul>
+          </div>
+          <div class="terminal-box">
+            <div class="terminal-bar">
+              <span>排查与规则核对命令</span>
+              <button type="button" class="copy-btn" data-copy-target="#act-cmd-2" data-eli-control disabled>复制</button>
+            </div>
+            <pre class="terminal-pre"><code id="act-cmd-2">hacos mesh read --conversation-id &lt;CONV_ID&gt; --limit 20
+hacos mesh rules --target-key &lt;TARGET_KEY&gt;
+hacos mesh complete --delivery-id &lt;DELIVERY_ID&gt;</code></pre>
+          </div>
+        </article>
+
+        <article class="workbench-panel" role="tabpanel" data-tab-panel="act-mesh" hidden>
+          <div>
+            <h3>Control Mesh &amp; # Collab in Action</h3>
+            <p>启动自托管 <code>hacos-hub</code>，通过 GEPO 0.2 注册 Linux Runner，使用 <code>--busy-policy queue</code> 避免并发撞车，并以 5 行 <code># Collab</code> 信封交付双侧脱敏 Git 补丁。</p>
+            <ul class="bullet-list">
+              <li>Hub 每 <strong>15 秒</strong> 自动回收过期心跳租约与超时广播；</li>
+              <li>导出端与入库端双侧阻断 PEM/API Key/JWT（400）并脱敏宿主路径为 <code>&lt;local-home&gt;</code>；</li>
+              <li>接收端本地执行 <code>git apply --check</code> 验证无冲突后落盘。</li>
+            </ul>
+          </div>
+          <div class="terminal-box">
+            <div class="terminal-bar">
+              <span>Hub 启动与 GEPO 0.2 注册</span>
+              <button type="button" class="copy-btn" data-copy-target="#act-cmd-3" data-eli-control disabled>复制</button>
+            </div>
+            <pre class="terminal-pre"><code id="act-cmd-3">export COLLAB_BIND_ADDR="127.0.0.1:8080"
+export COLLAB_PUBLIC_URL="https://collab.example.com"
+hacos-hub
+curl -sS "https://collab.example.com/.well-known/gepo"
+hacos mesh send --instance-id &lt;ID&gt; --session-id &lt;SID&gt; --text "复现边界用例" --busy-policy queue</code></pre>
+          </div>
+        </article>
+
+        <article class="workbench-panel" role="tabpanel" data-tab-panel="act-mobile" hidden>
+          <div>
+            <h3>Mobile Tunnel &amp; Office in Action</h3>
+            <p>为本地 <code>hacosd</code> 打通 <code>/t/dev-mac</code> 反向隧道，在 Capacitor 移动端经 <code>PushCrypto v1</code> 盲推送完成单手审批；并在桌面非 Git 文件夹分析 <code>.docx</code>/<code>.xlsx</code> 提取行动清单。</p>
+            <ul class="bullet-list">
+              <li>配对码一次性兑换（重放 409、撤销 410）；</li>
+              <li><code>X25519 + HKDF ("hacos-push-v1") + AES-256-GCM</code> 端到端加密推送内容；</li>
+              <li><code>runtime/local-reader</code> 在 16 MiB 单文件上限内解包 Office XML 并联动 AI 摘要。</li>
+            </ul>
+          </div>
+          <div class="terminal-box">
+            <div class="terminal-bar">
+              <span>反向隧道与远程配对</span>
+              <button type="button" class="copy-btn" data-copy-target="#act-cmd-4" data-eli-control disabled>复制</button>
+            </div>
+            <pre class="terminal-pre"><code id="act-cmd-4">hacos tunnel run --route dev-mac --target http://127.0.0.1:4096 \
+  --hub-url https://collab.example.com --token "$TUNNEL_TOKEN"
+hacos pair --remote --url https://collab.example.com/t/dev-mac</code></pre>
+          </div>
+        </article>
+
+        <article class="workbench-panel" role="tabpanel" data-tab-panel="act-pr" hidden>
+          <div>
+            <h3>Isolated PR Review in Action</h3>
+            <p>在不执行 PR 任何不可信脚本的前提下运行只读审查并记录去重台账，确认后再加 <code>--publish</code> 发布幂等评论，并以 L1 护栏校验应用补丁。</p>
+            <ul class="bullet-list">
+              <li>工具注册表仅包含只读 <code>GixGitTool</code>（单次输出上限 <code>16 KiB</code>）；</li>
+              <li><code>apply-patch</code> 默认限制 <code>--max-changed-files 8</code> 与 <code>--max-removed-files 0</code>。</li>
+            </ul>
+          </div>
+          <div class="terminal-box">
+            <div class="terminal-bar">
+              <span>只读审查与安全补丁落地</span>
+              <button type="button" class="copy-btn" data-copy-target="#act-cmd-5" data-eli-control disabled>复制</button>
+            </div>
+            <pre class="terminal-pre"><code id="act-cmd-5">hacos-review review --repo-dir /path/to/checkout \
+  --owner acme --repo service --pr-number 42 \
+  --app-id 12345 --installation-id 67890 \
+  --db-path ./review-state.sqlite --model gpt-5 --publish
+hacos-review apply-patch --workspace /path/to/checkout --patch-file ./fix.patch</code></pre>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="specs-title">
+      <div class="shell">
+        <div class="section-head">
+          <div>
+            <span class="section-kicker">docs/design/ · 统一架构规格（01–11）</span>
+            <h2 id="specs-title">架构设计文档与路线图总索引</h2>
+          </div>
+          <p class="section-desc">所有规格均清晰标明当前底座实现与演进规划边界。</p>
+        </div>
+
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>编号</th><th>设计规格文档</th><th>核心覆盖范围</th><th>状态</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>01</code></td><td><a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/design/01-architecture-and-runtime.md" target="_blank" rel="noopener noreferrer">01-architecture-and-runtime.md ↗</a></td><td>能力分层、10 条不变量、<code>~/.hacos</code>、6 种运行形态、6 组 UDS</td><td><span class="badge badge--ok">核心就绪</span></td></tr>
+              <tr><td><code>02</code></td><td><a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/design/02-context-sessions-rules.md" target="_blank" rel="noopener noreferrer">02-context-sessions-rules.md ↗</a></td><td>L0–L5 结构化上下文、<code>OutputSpillGuard</code>、Inline AI、多层 <code>AGENTS.md</code></td><td><span class="badge badge--ok">底座就绪</span></td></tr>
+              <tr><td><code>03</code></td><td><a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/design/03-agents-roles-modes-and-tasks.md" target="_blank" rel="noopener noreferrer">03-agents-roles-modes-and-tasks.md ↗</a></td><td>Role×Mode、<code>AgentHarness</code>、<code>LoopGuard</code>、子 Agent 与定时调度</td><td><span class="badge badge--ok">底座就绪</span></td></tr>
+              <tr><td><code>04</code></td><td><a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/design/04-models-security-and-computer-use.md" target="_blank" rel="noopener noreferrer">04-models-security-and-computer-use.md ↗</a></td><td>凭据钥匙串、R0–R5 谱系、路径守卫、Swift Accessibility Computer Use</td><td><span class="badge badge--ok">底座就绪</span></td></tr>
+              <tr><td><code>05</code></td><td><a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/design/05-ui-applications-and-asset-standards.md" target="_blank" rel="noopener noreferrer">05-ui-applications-and-asset-standards.md ↗</a></td><td>双轨 Eliscript UI、<code>elide/virtual</code>、9 语言、品牌资产、190 表情、12 类阅读器</td><td><span class="badge badge--ok">已交付</span></td></tr>
+              <tr><td><code>06</code></td><td><a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/design/06-im-collab-and-agent-mesh.md" target="_blank" rel="noopener noreferrer">06-im-collab-and-agent-mesh.md ↗</a></td><td>飞书全栈通道、乐观队列、17 表控制面、Shared Rooms、GEPO 0.2</td><td><span class="badge badge--ok">核心就绪</span></td></tr>
+              <tr><td><code>07</code></td><td><a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/design/07-agent-cluster-orchestration-and-workgroups.md" target="_blank" rel="noopener noreferrer">07-agent-cluster-orchestration-and-workgroups.md ↗</a></td><td>集群 DAG 编排、worktree 互斥锁、一等 Workgroup、Evaluator 验收闭环</td><td><span class="badge badge--warn">架构规划</span></td></tr>
+              <tr><td><code>08</code></td><td><a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/design/08-federation-and-cloud-services.md" target="_blank" rel="noopener noreferrer">08-federation-and-cloud-services.md ↗</a></td><td>Ed25519 联邦、PR Review 审查、个人账号隔离与团队服务器</td><td><span class="badge badge--ok">核心就绪</span></td></tr>
+              <tr><td><code>09</code></td><td><a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/design/09-mobile-and-tunnel-architecture.md" target="_blank" rel="noopener noreferrer">09-mobile-and-tunnel-architecture.md ↗</a></td><td>WS 反向隧道、<code>/t/{route_id}</code>、<code>PushCrypto v1</code>、Iroh P2P、Capacitor 7</td><td><span class="badge badge--ok">核心就绪</span></td></tr>
+              <tr><td><code>10</code></td><td><a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/design/10-office-work-scenarios.md" target="_blank" rel="noopener noreferrer">10-office-work-scenarios.md ↗</a></td><td>非 Git 目录、Office 预览与 AI 清单、定时面板与 L0–L2 办公权限</td><td><span class="badge badge--ok">基础就绪</span></td></tr>
+              <tr><td><code>11</code></td><td><a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/design/11-rust-and-eliscript-architecture.md" target="_blank" rel="noopener noreferrer">11-rust-and-eliscript-architecture.md ↗</a></td><td>Rust 2024 + Eliscript 纯双栈构建与分层规范</td><td><span class="badge badge--accent">架构规范</span></td></tr>
+              <tr><td><code>RM</code></td><td><a class="text-link" href="https://github.com/liuchong/Hacos/blob/master/docs/roadmap.md" target="_blank" rel="noopener noreferrer">docs/roadmap.md ↗</a></td><td>全域能力矩阵与近/中/远期演进里程碑</td><td><span class="badge">持续演进</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="shell">
+      <div class="footer-inner">
+        <div class="footer-links">
+          <a href="../index.html">首页</a>
+          <a href="guide.html">使用手册</a>
+          <a href="commands.html">命令与路由</a>
+          <a href="architecture.html">架构与安全</a>
+          <a href="https://github.com/liuchong/Hacos" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
+        </div>
+        <span class="eli-status" data-eli-status data-eli-ready="false" role="status">
+          <span class="eli-dot" aria-hidden="true"></span>
+          <span data-eli-status-text>Eliscript 0.1.4 · 正在编译 site.eli…</span>
+        </span>
+      </div>
+    </div>
+  </footer>
+
+  <script type="text/eliscript" src="site.eli"></script>
+  <script type="module">
+    try {
+      const base = "https://unpkg.com/eliscript@0.1.4";
+      const { mountEliscriptScripts } = await import(`${base}/dist/browser/host.mjs`);
+      await mountEliscriptScripts(document);
+    } catch (error) {
+      const status = document.querySelector("[data-eli-status-text]");
+      if (status) status.textContent = "静态视图 · 浏览器端 Eliscript 加载失败";
+      console.error("Eliscript site initialization failed", error);
+    }
+  </script>
+</body>
+</html>
