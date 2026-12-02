@@ -1,0 +1,190 @@
+(module hacos.app.rooms.screen
+  (import "elide/core" signal)
+  (import "elide/dom" Show)
+  (import "./timeline.eli" coalesce-room-timeline)
+  (import "./room-list.elx" RoomListElx)
+  (import "./room-chat-view.elx" RoomChatViewElx)
+  (import "./room-drawer.elx" RoomDrawerElx)
+  (import "./room-create-modal.elx" RoomCreateModalElx)
+  (import "./rooms-empty-state.elx" RoomsEmptyStateElx)
+
+  (defconst DEFAULT_SAMPLE_ROOMS
+    (js-array
+      (js-object
+        :room_id "room-hacos-core"
+        :title "Rust + Eliscript 联调协作间"
+        :my_role "owner"
+        :member_count 2
+        :bound_im (js-object :channel "lark" :chatId "oc_hacos_dev")
+        :projects (js-array (js-object :project_key "hacos"))
+        :members (js-array
+                   (js-object :open_id "ou_self" :display_name "工作站 A" :role "owner" :auth_mode "scoped" :remote_read "allow" :remote_write "ask")
+                   (js-object :open_id "ou_peer" :display_name "工作站 B" :role "member" :auth_mode "scoped" :remote_read "allow" :remote_write "ask"))
+        :nodes (js-array
+                 (js-object :node_id "node-mac-a" :open_id "ou_self" :owner_name "工作站 A" :display_name "Mac Studio" :os "macOS" :busy false))
+        :artifacts (js-array
+                     (js-object :artifact_id "art-1" :project_key "hacos" :source_branch "master"))
+        :pending_approvals (js-array
+                             (js-object :approval_id "appr-1" :status "pending" :target_open_id "ou_self"))
+        :events (js-array
+                  (js-object
+                    :id "ev-1" :seq 1 :event_type "user_message" :actor_open_id "ou_peer" :actor_name "工作站 B" :created_at 1760000000000
+                    :payload (js-object :project_key "hacos" :text "请核查本地 reader 与 IM 双轨渲染结果。"))
+                  (js-object
+                    :id "ev-2" :seq 2 :event_type "tool_approval_requested" :created_at 1760000001000
+                    :payload (js-object :approval_id "appr-1" :target_open_id "ou_self" :requester_name "工作站 B" :tool_name "apply_patch" :summary "更新 ui/app/src/im/policy.eli" :status "pending"))
+                  (js-object
+                    :id "ev-3" :seq 3 :event_type "patch_published" :created_at 1760000002000
+                    :payload (js-object :artifact_id "art-1" :project_key "hacos" :filename "ui/app/src/main.elx" :diff "@@ -1,2 +1,2 @@\n-old\n+new"))))))
+
+  (defun RoomsScreenElx (props)
+    (let* ((rooms-pair (signal (or (get props :initialRooms) DEFAULT_SAMPLE_ROOMS)))
+           (rooms (aref rooms-pair 0))
+           (set-rooms (aref rooms-pair 1))
+           (active-id-pair (signal (or (get props :initialActiveRoomId)
+                                       (and (> (js-length (funcall rooms)) 0)
+                                            (get (aref (funcall rooms) 0) :room_id))
+                                       nil)))
+           (active-room-id (aref active-id-pair 0))
+           (set-active-room-id (aref active-id-pair 1))
+           (drawer-pair (signal (not (not (get props :initialDrawerOpen)))))
+           (drawer-open (aref drawer-pair 0))
+           (set-drawer-open (aref drawer-pair 1))
+           (modal-pair (signal false))
+           (create-open (aref modal-pair 0))
+           (set-create-open (aref modal-pair 1))
+           (runner-pair (signal "local"))
+           (runner (aref runner-pair 0))
+           (set-runner (aref runner-pair 1))
+           (draft-pair (signal ""))
+           (draft (aref draft-pair 0))
+           (set-draft (aref draft-pair 1))
+           (my-open-id (or (get props :myOpenId) "ou_self"))
+           (active-room (lambda ()
+                          (js-call (funcall rooms) :find (lambda (r) (= (get r :room_id) (funcall active-room-id))))))
+           (timeline (lambda ()
+                       (let ((rm (funcall active-room)))
+                         (if rm
+                           (coalesce-room-timeline (or (get rm :events) (js-array)) (get rm :active_turn_id))
+                           (js-array)))))
+           (resolve-approval (lambda (appr-id allow)
+                               (let ((next-rooms (js-call (funcall rooms) :map (lambda (rm)
+                                                   (if (not (= (get rm :room_id) (funcall active-room-id)))
+                                                     rm
+                                                     (let* ((next-status (if allow "approved" "denied"))
+                                                            (next-apprs (js-call (or (get rm :pending_approvals) (js-array)) :map (lambda (a)
+                                                                          (if (= (get a :approval_id) appr-id)
+                                                                            (Object/assign (js-object) a (js-object :status next-status))
+                                                                            a)))))
+                                                       (Object/assign (js-object) rm (js-object :pending_approvals next-apprs))))))))
+                                 (funcall set-rooms next-rooms))
+                               (when (= (value-type (get props :onResolveApproval)) "function")
+                                 (js-call props :onResolveApproval appr-id allow))))
+           (send-message (lambda ()
+                           (let ((txt (js-call (funcall draft) :trim))
+                                 (rid (funcall active-room-id)))
+                             (when (and (> (js-length txt) 0) rid)
+                               (let ((new-ev (js-object
+                                               :id (str "ev-" (Date/now))
+                                               :seq 99
+                                               :event_type "user_message"
+                                               :actor_open_id my-open-id
+                                               :actor_name "我"
+                                               :created_at (Date/now)
+                                               :payload (js-object :text txt))))
+                                 (funcall set-rooms (js-call (funcall rooms) :map (lambda (rm)
+                                   (if (= (get rm :room_id) rid)
+                                     (Object/assign (js-object) rm (js-object :events (js-call (or (get rm :events) (js-array)) :concat (js-array new-ev))))
+                                     rm))))
+                                 (funcall set-draft "")
+                                 (when (= (value-type (get props :onSendMessage)) "function")
+                                   (js-call props :onSendMessage rid txt (funcall runner))))))))
+           (create-room (lambda (spec)
+                          (let ((fresh (js-object
+                                         :room_id (str "room-" (Date/now))
+                                         :title (get spec :title)
+                                         :my_role "owner"
+                                         :member_count 1
+                                         :projects (js-array)
+                                         :members (js-array (js-object :open_id my-open-id :display_name "我" :role "owner" :auth_mode (get spec :authMode) :remote_read "allow" :remote_write (get spec :remoteWrite)))
+                                         :nodes (js-array)
+                                         :artifacts (js-array)
+                                         :events (js-array))))
+                            (funcall set-rooms (js-call (js-array fresh) :concat (funcall rooms)))
+                            (funcall set-active-room-id (get fresh :room_id))
+                            (funcall set-create-open false)
+                            (when (= (value-type (get props :onCreateRoom)) "function")
+                              (js-call props :onCreateRoom spec))
+                            fresh))))
+      <div data-testid="rooms-screen" class="hacos-rooms-screen">
+        <aside class="hacos-rooms-sidebar">
+          <div class="flex items-center justify-between border-b border-v2-border-border-muted p-2.5">
+            <span class="text-xs font-semibold">Shared AI Rooms</span>
+            <button
+              type="button"
+              data-testid="rooms-new-btn"
+              class="hacos-btn hacos-btn-primary hacos-btn-xs"
+              onClick={(lambda (_ev) (funcall set-create-open t))}
+            >+ 新建</button>
+          </div>
+          <RoomListElx
+            rooms={(funcall rooms)}
+            activeRoomId={(funcall active-room-id)}
+            pendingInvites={(get props :pendingInvites)}
+            onSelectRoom={(lambda (rid) (funcall set-active-room-id rid))}
+          />
+        </aside>
+
+        <section class="flex min-w-0 flex-1 flex-col">
+          <Show
+            when={(not (nullish? (funcall active-room)))}
+            fallback={<RoomsEmptyStateElx onCreate={(lambda () (funcall set-create-open t))} />}
+          >
+            <div class="flex min-h-0 flex-1 flex-col">
+              <div class="flex min-h-0 flex-1">
+                <RoomChatViewElx
+                  room={(funcall active-room)}
+                  timeline={(funcall timeline)}
+                  drawerOpen={(funcall drawer-open)}
+                  myOpenId={my-open-id}
+                  runner={(funcall runner)}
+                  onToggleDrawer={(lambda () (funcall set-drawer-open (not (funcall drawer-open))))}
+                  onSelectRunner={(lambda (rk) (funcall set-runner rk))}
+                  onResolveApproval={resolve-approval}
+                />
+                <Show when={(funcall drawer-open)}>
+                  <RoomDrawerElx
+                    room={(funcall active-room)}
+                    myOpenId={my-open-id}
+                    onClose={(lambda () (funcall set-drawer-open false))}
+                  />
+                </Show>
+              </div>
+              <div class="flex items-center gap-2 border-t border-v2-border-border-muted p-2.5">
+                <input
+                  type="text"
+                  data-testid="rooms-message-input"
+                  placeholder="在共享协作间发言或调度节点执行..."
+                  class="hacos-input flex-1"
+                  value={(funcall draft)}
+                  onInput={(lambda (ev) (funcall set-draft (get (get ev :target) :value)))}
+                />
+                <button
+                  type="button"
+                  data-testid="rooms-message-send"
+                  class="hacos-btn hacos-btn-primary hacos-btn-sm"
+                  onClick={(lambda (_ev) (funcall send-message))}
+                >发送</button>
+              </div>
+            </div>
+          </Show>
+        </section>
+
+        <RoomCreateModalElx
+          open={(funcall create-open)}
+          onClose={(lambda () (funcall set-create-open false))}
+          onCreate={create-room}
+        />
+      </div>))
+
+  (export RoomsScreenElx DEFAULT_SAMPLE_ROOMS))

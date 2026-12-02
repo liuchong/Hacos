@@ -1,0 +1,68 @@
+(module hacos.kit.lark_emoji.motion
+  (defconst LARK_MOTIONS
+    (js-object
+      :blink (js-array "2.0s" "0%,6%,20%,52%,68%,100%{transform:scaleY(1)}12%{transform:scaleY(.12)}60%{transform:scaleY(.12)}")
+      :brow (js-array "1.8s" "0%,48%,100%{transform:none}14%,30%{transform:translateY(-3.5px)}72%{transform:translateY(-2px)}")
+      :mouth (js-array "1.8s" "0%,58%,100%{transform:none}18%{transform:scale(1.06,1.18)}36%{transform:scale(.96,.85)}76%{transform:scale(1.04,1.12)}")
+      :pulse (js-array "1.35s" "0%,45%,100%{transform:none}18%{transform:scale(1.15)}62%{transform:scale(1.09)}")
+      :spark (js-array "1.5s" "0%,100%{opacity:.85;transform:scale(.95)}18%{opacity:1;transform:scale(1.22)}45%{opacity:.35;transform:scale(.75)}72%{opacity:1;transform:scale(1.12)}")
+      :drop (js-array "1.6s" "0%{transform:translateY(-2px);opacity:.9}55%{transform:translateY(6px);opacity:.7}80%{transform:translateY(7px);opacity:.2}100%{transform:translateY(-2px);opacity:.9}")
+      :wave (js-array "1.35s" "0%,100%{transform:rotate(0deg)}18%{transform:rotate(-11deg)}42%{transform:rotate(11deg)}66%{transform:rotate(-7deg)}")
+      :clapLeft (js-array "1.2s" "0%,100%{transform:none}18%{transform:translate(-6px,4px) rotate(-10deg)}36%,64%{transform:translate(3px,-2px)}82%{transform:translate(-4px,3px) rotate(-6deg)}")
+      :clapRight (js-array "1.2s" "0%,100%{transform:none}18%{transform:translate(6px,-4px) rotate(10deg)}36%,64%{transform:translate(-3px,2px)}82%{transform:translate(4px,-3px) rotate(6deg)}")
+      :impact (js-array "1.2s" "0%,100%{opacity:.6;transform:scale(.9)}22%{opacity:1;transform:scale(1.16)}55%{opacity:.3;transform:scale(.82)}78%{opacity:1;transform:scale(1.1)}")
+      :flame (js-array "1.1s" "0%,100%{transform:skewX(0deg) scaleY(1)}22%{transform:skewX(-7deg) scaleY(.92)}52%{transform:skewX(6deg) scaleY(1.07)}78%{transform:skewX(-4deg) scaleY(.97)}")
+      :float (js-array "1.8s" "0%,100%{transform:translateY(0)}45%{transform:translateY(-6px)}")
+      :tilt (js-array "1.8s" "0%,100%{transform:rotate(0deg)}25%{transform:rotate(-9deg)}60%{transform:rotate(8deg)}")
+      :turn (js-array "2.2s" "100%{transform:rotate(360deg)}")
+      :clock (js-array "2.2s" "100%{transform:rotate(360deg)}")
+      :typing (js-array "1.15s" "0%,100%{transform:translateY(0);opacity:.7}25%{transform:translateY(-4.5px);opacity:1}58%{opacity:.4}")
+      :glint (js-array "1.8s" "0%,100%{opacity:.65}25%{opacity:1}55%{opacity:.28}80%{opacity:.95}")))
+
+  (defun extract-motion-parts (svg)
+    (let ((seen (new globalThis/Set))
+          (re (new globalThis/RegExp "data-motion=\"(\\w+)\"" "g"))
+          (out (js-array))
+          (match nil))
+      (setq match (js-call re :exec svg))
+      (while match
+        (let ((part (aref match 1)))
+          (when (and part (Object/hasOwn LARK_MOTIONS part) (not (js-call seen :has part)))
+            (js-call seen :add part)
+            (js-call out :push part)))
+        (setq match (js-call re :exec svg)))
+      out))
+
+  (defun with-lark-emoji-motion (svg opts)
+    (let* ((o (or opts (js-object)))
+           (parts (extract-motion-parts (str (or svg ""))))
+           (scope "[data-lark-emoji-motion]")
+           (iterations (if (get o :loop) "infinite" "3"))
+           (rules (js-array))
+           (has-typing false))
+      (js-call parts :forEach (lambda (part)
+        (when (= part "typing") (setq has-typing t))
+        (let* ((spec (aref LARK_MOTIONS part))
+               (dur (aref spec 0))
+               (frames (aref spec 1))
+               (origin (cond
+                         ((= part "clock") "0% 69%")
+                         ((or (= part "wave") (= part "flame") (js-call part :startsWith "clap")) "center bottom")
+                         (t "center")))
+               (timing (if (or (= part "turn") (= part "clock")) "linear" "ease-in-out"))
+               (name (str "lark-emoji-" part)))
+          (js-call rules :push
+                   (str scope " [data-motion=\"" part "\"]{transform-box:fill-box;transform-origin:" origin ";animation:" name " " dur " " timing " " iterations "}"
+                        "@keyframes " name "{" frames "}")))))
+      (let* ((stagger (if has-typing (str scope " [data-motion=\"typing\"]:nth-of-type(2n){animation-delay:130ms}") ""))
+             (body (str (js-call rules :join "") stagger))
+             (style-block (if (= (get o :respectReducedMotion) false)
+                            body
+                            (str "@media(prefers-reduced-motion:no-preference){" body "}"))))
+        (-> (str (or svg ""))
+          (js-call :replace "<svg " "<svg data-lark-emoji-motion=\"\" ")
+          (js-call :replace "</svg>" (str "<style>" style-block "</style></svg>"))))))
+
+  (defconst withLarkEmojiMotion with-lark-emoji-motion)
+
+  (export LARK_MOTIONS with-lark-emoji-motion withLarkEmojiMotion))

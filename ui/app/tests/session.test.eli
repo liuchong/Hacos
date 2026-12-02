@@ -1,0 +1,64 @@
+(module hacos.app.tests.session
+  (import "elide/dom" mount make-props)
+  (import "../src/store.eli" create-workspace-store)
+  (import "../src/session/timeline.elx" SessionTimelineView ToolCallCard ContextTelemetryModal)
+
+  (defun make-container ()
+    (let ((el (js-call globalThis/document :createElement "div")))
+      (js-call (get globalThis/document :body) :appendChild el)
+      el))
+
+  (defun cleanup (handle el)
+    (when (and handle (= (value-type (get handle :dispose)) "function"))
+      (js-call handle :dispose))
+    (when (and el (= (value-type (get el :remove)) "function"))
+      (js-call el :remove)))
+
+  (defun runTests (ctx)
+    (let ((test-fn (get ctx :test))
+          (assert-true (get ctx :assertTrue))
+          (assert-eq (get ctx :assertEq)))
+
+      (funcall test-fn "ui/app SessionTimelineView virtualizes 10000 items to <= 40 DOM rows" (lambda ()
+        (let* ((el (make-container))
+               (items (js-array))
+               (i 0))
+          (while (< i 10000)
+            (js-call items :push (js-object :id (str "m-" i) :kind "assistant" :author "Hacos" :text (str "Line " i)))
+            (setq i (+ i 1)))
+          (let ((handle (mount (lambda () (SessionTimelineView (js-object :items items :estimateSize 60 :viewportHeight 480))) el)))
+            (let ((rows (js-call el :querySelectorAll "[data-component=\"timeline-message\"]")))
+              (funcall assert-true (> (js-length rows) 0) "virtual timeline rendered rows")
+              (funcall assert-true (<= (js-length rows) 40) (str "expected <= 40 mounted rows, got " (js-length rows))))
+            (cleanup handle el)))))
+
+      (funcall test-fn "ui/app collapses ok tool cards, expands error/pending cards, handles approval and opens L0-L5 modal" (lambda ()
+        (let* ((el (make-container))
+               (store (create-workspace-store
+                        (js-object
+                          :timeline (js-array
+                                      (js-object :id "tok" :kind "tool" :tool "read_file" :status "ok" :summary "done")
+                                      (js-object :id "terr" :kind "tool" :tool "cargo_test" :status "error" :summary "failed")
+                                      (js-object :id "tpend" :kind "tool" :tool "shell_exec" :status "pending_approval" :riskLevel "R3" :summary "rm build")))))
+               (handle (mount
+                         (lambda ()
+                           (let ((box (js-call globalThis/document :createElement "div")))
+                             (js-call box :appendChild (SessionTimelineView (js-object :store store)))
+                             (js-call box :appendChild
+                               (ContextTelemetryModal
+                                 (make-props (js-array
+                                   (js-array "open" (lambda () t) t)
+                                   (js-array "telemetry" (lambda () (funcall (get store :telemetry))) t)))))
+                             box))
+                         el)))
+          (let ((cards (js-call el :querySelectorAll "[data-component=\"tool-card\"]")))
+            (funcall assert-eq (js-length cards) 3 "3 tool cards")
+            (funcall assert-eq (js-call (aref cards 0) :getAttribute "data-collapsed") "true" "ok tool card collapsed")
+            (funcall assert-eq (js-call (aref cards 1) :getAttribute "data-attention") "true" "error tool card highlighted")
+            (funcall assert-eq (js-call (aref cards 2) :getAttribute "data-attention") "true" "pending tool card highlighted")
+            (js-call (js-call (aref cards 2) :querySelector "[data-action=\"approve-once\"]") :click)
+            (funcall assert-eq (get (aref (funcall (get store :timeline)) 2) :status) "ok" "approve-once updated tool status to ok")
+            (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"context-telemetry-modal\"]"))) "L0-L5 telemetry modal rendered"))
+          (cleanup handle el))))))
+
+  (export runTests))

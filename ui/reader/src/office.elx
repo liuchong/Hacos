@@ -1,0 +1,137 @@
+(module hacos.reader.office
+  (import "elide/core" signal)
+  (import "elide/dom" For Show)
+
+  (defun call-ai (cb payload)
+    (when (= (value-type cb) "function")
+      (funcall cb payload)))
+
+  (defun OfficePreviewView (props)
+    (let* ((sheet-idx-pair (signal 0))
+           (sheet-idx (aref sheet-idx-pair 0))
+           (set-sheet-idx (aref sheet-idx-pair 1))
+           (slide-idx-pair (signal 0))
+           (slide-idx (aref slide-idx-pair 0))
+           (set-slide-idx (aref slide-idx-pair 1))
+           (preview (lambda () (or (get props :preview) (js-object))))
+           (kind (lambda () (or (get (funcall preview) :kind) (get props :kind) "office")))
+           (title (lambda () (or (get (funcall preview) :title) (get (funcall preview) :path) "Office 文档")))
+           (sections (lambda () (or (get (funcall preview) :sections) (js-array))))
+           (sheets (lambda () (or (get (funcall preview) :sheets) (js-array))))
+           (slides (lambda () (or (get (funcall preview) :slides) (js-array))))
+           (pages (lambda () (or (get (funcall preview) :pages) (js-array))))
+           (current-sheet (lambda () (or (aref (funcall sheets) (funcall sheet-idx)) (js-object :name "Sheet1" :rows (js-array)))))
+           (current-slide (lambda () (or (aref (funcall slides) (funcall slide-idx)) (js-object :title "Slide" :bullets (js-array))))))
+      <div data-component="office-preview" data-office-kind={(funcall kind)} class={(str "hacos-office-view " (or (get props :class) ""))}>
+        <div class="hacos-office-toolbar">
+          <div class="flex items-center gap-2">
+            <span class="font-medium text-sm">{(funcall title)}</span>
+            <span class="hacos-badge hacos-badge-default">{(funcall kind)}</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              data-action="office-ai-summary"
+              class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+              onClick={(lambda (_ev) (call-ai (get props :onAiSummary) (funcall preview)))}
+            >AI 摘要</button>
+            <button
+              type="button"
+              data-action="office-ai-actions"
+              class="hacos-btn hacos-btn-primary hacos-btn-xs"
+              onClick={(lambda (_ev) (call-ai (get props :onAiActionItems) (funcall preview)))}
+            >提取行动项</button>
+          </div>
+        </div>
+
+        <Show when={(> (js-length (funcall sections)) 0)}>
+          <div class="hacos-office-doc">
+            <For each={sections}>
+              {(lambda (sec _i)
+                <section class="hacos-office-section">
+                  <Show when={(get (funcall sec) :heading)}>
+                    <h4>{(get (funcall sec) :heading)}</h4>
+                  </Show>
+                  <p>{(or (get (funcall sec) :text) "")}</p>
+                </section>)}
+            </For>
+          </div>
+        </Show>
+
+        <Show when={(> (js-length (funcall sheets)) 0)}>
+          <div class="hacos-office-xlsx">
+            <div class="hacos-sheet-tabs">
+              <For each={sheets}>
+                {(lambda (sh idx)
+                  <button
+                    type="button"
+                    class={(if (= (funcall sheet-idx) (funcall idx)) "hacos-btn hacos-btn-primary hacos-btn-xs" "hacos-btn hacos-btn-ghost hacos-btn-xs")}
+                    onClick={(lambda (_ev) (funcall set-sheet-idx (funcall idx)))}
+                  >{(get (funcall sh) :name)}</button>)}
+              </For>
+            </div>
+            <div class="hacos-table-scroll">
+              <table class="hacos-csv-table">
+                <tbody>
+                  <For each={(lambda () (or (get (funcall current-sheet) :rows) (js-array)))}>
+                    {(lambda (r _ri)
+                      <tr>
+                        <For each={(lambda () (funcall r))}>
+                          {(lambda (cell _ci) <td>{(str cell)}</td>)}
+                        </For>
+                      </tr>)}
+                  </For>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </Show>
+
+        <Show when={(> (js-length (funcall slides)) 0)}>
+          <div class="hacos-office-pptx">
+            <div class="hacos-slide-stage">
+              <div class="text-sm font-semibold">{(or (get (funcall current-slide) :title) (str "幻灯片 " (+ (funcall slide-idx) 1)))}</div>
+              <Show when={(get (funcall current-slide) :text)}>
+                <p class="mt-2 text-xs">{(get (funcall current-slide) :text)}</p>
+              </Show>
+            </div>
+            <div class="hacos-slide-nav">
+              <button
+                type="button"
+                class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+                disabled={(<= (funcall slide-idx) 0)}
+                onClick={(lambda (_ev) (funcall set-slide-idx (Math/max 0 (- (funcall slide-idx) 1))))}
+              >上一页</button>
+              <span class="text-xs">{(str (+ (funcall slide-idx) 1) " / " (js-length (funcall slides)))}</span>
+              <button
+                type="button"
+                class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+                disabled={(>= (+ (funcall slide-idx) 1) (js-length (funcall slides)))}
+                onClick={(lambda (_ev) (funcall set-slide-idx (Math/min (- (js-length (funcall slides)) 1) (+ (funcall slide-idx) 1))))}
+              >下一页</button>
+            </div>
+          </div>
+        </Show>
+
+        <Show when={(> (js-length (funcall pages)) 0)}>
+          <div class="hacos-office-pdf">
+            <For each={pages}>
+              {(lambda (pg idx)
+                <div class="hacos-pdf-page" data-page={(+ (funcall idx) 1)}>
+                  <div class="hacos-pdf-page-num">{(str "第 " (or (get (funcall pg) :page) (+ (funcall idx) 1)) " 页")}</div>
+                  <div class="hacos-pdf-page-text">{(or (get (funcall pg) :text) "")}</div>
+                </div>)}
+            </For>
+          </div>
+        </Show>
+
+        <Show when={(and (= (js-length (funcall sections)) 0)
+                         (= (js-length (funcall sheets)) 0)
+                         (= (js-length (funcall slides)) 0)
+                         (= (js-length (funcall pages)) 0)
+                         (get (funcall preview) :text))}>
+          <pre class="hacos-md-pre">{(get (funcall preview) :text)}</pre>
+        </Show>
+      </div>))
+
+  (export OfficePreviewView))

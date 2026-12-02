@@ -1,0 +1,27 @@
+[package]
+name = "federation-hub"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+axum.workspace = true
+base64.workspace = true
+ed25519-dalek = { version = "2.2", features = ["pkcs8", "pem"] }
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+state-store = { path = "../../server/state-store" }
+tempfile = "3"
+tower.workspace = true

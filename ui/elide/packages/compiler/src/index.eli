@@ -1,0 +1,823 @@
+(module elx.compiler
+  ;; S-expression-safe .elx mixed-template compiler with static <template> hoisting,
+  ;; lazy getter component props, structured diagnostics, and VLQ Source Map v3.
+
+  (defconst VLQ_CHARS "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
+  (defconst VOID_TAGS
+    (js-object
+      :area t :base t :br t :col t :embed t :hr t :img t
+      :input t :link t :meta t :param t :source t :track t :wbr t))
+
+  ;; ============================================================================
+  ;; Structured Diagnostics
+  ;; ============================================================================
+
+  (defun make-compile-error (file line column code message)
+    (let ((err (new globalThis/Error (str (or file "<input>") ":" line ":" (1+ column) ": " message))))
+      (put err :code code)
+      (put err :file file)
+      (put err :line line)
+      (put err :column column)
+      (put err :location
+           (js-object
+             :file file
+             :start (js-object :line line :column column)
+             :end (js-object :line line :column (1+ column))))
+      err))
+
+  ;; ============================================================================
+  ;; VLQ & Source Map v3
+  ;; ============================================================================
+
+  (defun encode-vlq-int (val)
+    (let ((vlq (if (< val 0) (+ (* (- val) 2) 1) (* val 2)))
+          (out ""))
+      (let ((continue t))
+        (while continue
+          (let ((digit (% vlq 32)))
+            (setq vlq (Math/floor (/ vlq 32)))
+            (if (> vlq 0)
+              (setq digit (+ digit 32))
+              (setq continue false))
+            (setq out (str out (js-call VLQ_CHARS :charAt digit))))))
+      out))
+
+  (defun encode-mappings (segments)
+    ;; segments is array of {:genLine (0-based) :genCol :origLine (0-based) :origCol}
+    (let ((lines (js-array))
+          (prev-gen-line 0)
+          (prev-src 0)
+          (prev-orig-line 0)
+          (prev-orig-col 0)
+          (i 0))
+      (while (< i (js-length segments))
+        (let* ((seg (aref segments i))
+               (gl (get seg :genLine))
+               (gc (get seg :genCol))
+               (ol (get seg :origLine))
+               (oc (get seg :origCol)))
+          (while (<= (js-length lines) gl)
+            (js-call lines :push (js-array)))
+          (when (> gl prev-gen-line)
+            (setq prev-gen-line gl))
+          (let* ((line-arr (aref lines gl))
+                 (prev-gc (if (> (js-length line-arr) 0)
+                            (get (aref line-arr (1- (js-length line-arr))) :_gc)
+                            0))
+                 (enc (str
+                        (encode-vlq-int (- gc prev-gc))
+                        (encode-vlq-int (- 0 prev-src))
+                        (encode-vlq-int (- ol prev-orig-line))
+                        (encode-vlq-int (- oc prev-orig-col))))
+                 (entry (js-object :text enc :_gc gc)))
+            (setq prev-src 0
+                  prev-orig-line ol
+                  prev-orig-col oc)
+            (js-call line-arr :push entry)))
+        (setq i (1+ i)))
+      (let ((out-lines (js-array))
+            (li 0))
+        (while (< li (js-length lines))
+          (let* ((arr (aref lines li))
+                 (parts (js-array))
+                 (pi 0))
+            (while (< pi (js-length arr))
+              (js-call parts :push (get (aref arr pi) :text))
+              (setq pi (1+ pi)))
+            (js-call out-lines :push (js-call parts :join ",")))
+          (setq li (1+ li)))
+        (js-call out-lines :join ";"))))
+
+  (defun build-source-map (filename source segments)
+    (JSON/stringify
+      (js-object
+        :version 3
+        :file (str filename ".eli")
+        :sources (js-array filename)
+        :sourcesContent (js-array source)
+        :names (js-array)
+        :mappings (encode-mappings segments))))
+
+  ;; ============================================================================
+  ;; Character Helpers & Cursor State
+  ;; ============================================================================
+
+  (defun make-cursor (source filename)
+    (js-object
+      :src source
+      :file (or filename "<input>")
+      :len (js-length source)
+      :pos 0
+      :line 1
+      :col 0))
+
+  (defun cursor-pos (c)
+    (js-object :pos (get c :pos) :line (get c :line) :col (get c :col)))
+
+  (defun peek-at (c &optional offset)
+    (let ((idx (+ (get c :pos) (if (nullish? offset) 0 offset))))
+      (if (< idx (get c :len))
+        (js-call (get c :src) :charAt idx)
+        "")))
+
+  (defun advance-one (c)
+    (let ((p (get c :pos)))
+      (when (< p (get c :len))
+        (let ((ch (js-call (get c :src) :charAt p)))
+          (put c :pos (1+ p))
+          (if (= ch "\n")
+            (progn
+              (put c :line (1+ (get c :line)))
+              (put c :col 0))
+            (put c :col (1+ (get c :col))))))))
+
+  (defun advance-n (c n)
+    (let ((i 0))
+      (while (< i n)
+        (advance-one c)
+        (setq i (1+ i)))))
+
+  (defun starts-with-at? (c prefix)
+    (js-call (get c :src) :startsWith prefix (get c :pos)))
+
+  (defun ws? (ch)
+    (or (= ch " ") (= ch "\t") (= ch "\n") (= ch "\r")))
+
+  (defun ascii-alpha? (ch)
+    (and (> (js-length ch) 0)
+         (let ((code (js-call ch :charCodeAt 0)))
+           (or (and (>= code 65) (<= code 90))
+               (and (>= code 97) (<= code 122))))))
+
+  (defun ascii-upper? (ch)
+    (and (> (js-length ch) 0)
+         (let ((code (js-call ch :charCodeAt 0)))
+           (and (>= code 65) (<= code 90)))))
+
+  (defun tag-name-char? (ch)
+    (and (> (js-length ch) 0)
+         (let ((code (js-call ch :charCodeAt 0)))
+           (or (and (>= code 65) (<= code 90))
+               (and (>= code 97) (<= code 122))
+               (and (>= code 48) (<= code 57))
+               (= ch "_") (= ch "-") (= ch ".") (= ch ":") (= ch "/")))))
+
+  (defun skip-ws (c)
+    (while (and (< (get c :pos) (get c :len)) (ws? (peek-at c)))
+      (advance-one c)))
+
+  (defun escape-html-attr (s)
+    (let ((res (str s)))
+      (setq res (js-call res :replaceAll "&" "&amp;"))
+      (setq res (js-call res :replaceAll "\"" "&quot;"))
+      (setq res (js-call res :replaceAll "<" "&lt;"))
+      (setq res (js-call res :replaceAll ">" "&gt;"))
+      res))
+
+  (defun escape-html-text (s)
+    (let ((res (str s)))
+      (setq res (js-call res :replaceAll "&" "&amp;"))
+      (setq res (js-call res :replaceAll "<" "&lt;"))
+      (setq res (js-call res :replaceAll ">" "&gt;"))
+      res))
+
+  ;; ============================================================================
+  ;; Recursive Scanner: Lisp S-expressions + .elx Mixed Markup
+  ;; ============================================================================
+
+  (defun open-elx-tag? (c)
+    (and (= (peek-at c 0) "<")
+         (or (= (peek-at c 1) ">")
+             (ascii-alpha? (peek-at c 1)))))
+
+  (defun scan-string (c)
+    (let ((start (get c :pos)))
+      (advance-one c)
+      (let ((closed false))
+        (while (and (< (get c :pos) (get c :len)) (not closed))
+          (let ((ch (peek-at c)))
+            (cond
+              ((= ch "\\") (advance-n c 2))
+              ((= ch "\"") (advance-one c) (setq closed t))
+              (t (advance-one c)))))
+        (unless closed
+          (throw (make-compile-error (get c :file) (get c :line) (get c :col)
+                                     "ELX-SYNTAX-UNCLOSED-STRING"
+                                     "unterminated string literal")))
+        (js-call (get c :src) :slice start (get c :pos)))))
+
+  (defun scan-comment (c)
+    (let ((start (get c :pos)))
+      (while (and (< (get c :pos) (get c :len)) (not (= (peek-at c) "\n")))
+        (advance-one c))
+      (when (= (peek-at c) "\n")
+        (advance-one c))
+      (js-call (get c :src) :slice start (get c :pos))))
+
+  (defun read-name (c kind-msg)
+    (let ((start (get c :pos)))
+      (while (and (< (get c :pos) (get c :len)) (tag-name-char? (peek-at c)))
+        (advance-one c))
+      (when (= (get c :pos) start)
+        (throw (make-compile-error (get c :file) (get c :line) (get c :col)
+                                   "ELX-SYNTAX-EXPECTED-NAME"
+                                   kind-msg)))
+      (js-call (get c :src) :slice start (get c :pos))))
+
+  (defun normalize-text (raw)
+    (if (not (js-call raw :includes "\n"))
+      raw
+      (let* ((trimmed-lines (js-call raw :replace (new globalThis/RegExp "\\r\\n?" "g") "\n"))
+             (collapsed (js-call trimmed-lines :replace (new globalThis/RegExp "\\s*\\n\\s*" "g") " ")))
+        (if (= (js-length (js-call collapsed :trim)) 0)
+          ""
+          (js-call collapsed :trim)))))
+
+  (defun scan-segment (c stop-on-brace paren-depth)
+    (let ((pieces (js-array))
+          (done false))
+      (while (and (< (get c :pos) (get c :len)) (not done))
+        (let ((ch (peek-at c)))
+          (cond
+            ((= ch ";")
+              (js-call pieces :push (js-object :kind "raw" :text (scan-comment c))))
+            ((= ch "\"")
+              (js-call pieces :push (js-object :kind "raw" :text (scan-string c))))
+            ((and (= ch "?") (= (peek-at c 1) "\\"))
+              (let ((st (get c :pos)))
+                (advance-n c 3)
+                (js-call pieces :push (js-object :kind "raw" :text (js-call (get c :src) :slice st (get c :pos))))))
+            ((and stop-on-brace (= ch "}") (= paren-depth 0))
+              (setq done t))
+            ((= ch "{")
+              (let ((st (get c :pos)))
+                (advance-one c)
+                (setq paren-depth (1+ paren-depth))
+                (js-call pieces :push (js-object :kind "raw" :text "{"))))
+            ((= ch "}")
+              (advance-one c)
+              (setq paren-depth (Math/max 0 (1- paren-depth)))
+              (js-call pieces :push (js-object :kind "raw" :text "}")))
+            ((= ch "(")
+              (advance-one c)
+              (setq paren-depth (1+ paren-depth))
+              (js-call pieces :push (js-object :kind "raw" :text "(")))
+            ((= ch ")")
+              (advance-one c)
+              (setq paren-depth (Math/max 0 (1- paren-depth)))
+              (js-call pieces :push (js-object :kind "raw" :text ")")))
+            ((open-elx-tag? c)
+              (js-call pieces :push (parse-elx-node c)))
+            (t
+              (let ((st (get c :pos))
+                    (orig (cursor-pos c)))
+                (advance-one c)
+                (while (and (< (get c :pos) (get c :len))
+                            (let ((nch (peek-at c)))
+                              (not (or (= nch ";") (= nch "\"") (= nch "(") (= nch ")")
+                                       (= nch "{") (= nch "}") (= nch "?") (open-elx-tag? c)))))
+                  (advance-one c))
+                (js-call pieces :push
+                         (js-object :kind "raw" :text (js-call (get c :src) :slice st (get c :pos))
+                                    :pos orig)))))))
+      pieces))
+
+  (defun parse-brace-expr (c)
+    (let ((open-pos (cursor-pos c)))
+      (advance-one c) ;; consume '{'
+      (skip-ws c)
+      (when (= (peek-at c) "}")
+        (throw (make-compile-error (get c :file) (get open-pos :line) (get open-pos :col)
+                                   "ELX-SYNTAX-EMPTY-EXPR"
+                                   "empty expression `{}` is not allowed")))
+      (let ((pieces (scan-segment c t 0)))
+        (unless (= (peek-at c) "}")
+          (throw (make-compile-error (get c :file) (get open-pos :line) (get open-pos :col)
+                                     "ELX-SYNTAX-UNCLOSED-EXPR"
+                                     "unterminated `{...}` expression")))
+        (advance-one c) ;; consume '}'
+        (js-object :kind "expr" :pieces pieces :pos open-pos))))
+
+  (defun parse-elx-node (c)
+    (let ((open-pos (cursor-pos c)))
+      (advance-one c) ;; consume '<'
+      (if (= (peek-at c) ">")
+        ;; Fragment <>...</>
+        (progn
+          (advance-one c)
+          (let ((children (parse-elx-children c "" open-pos t)))
+            (js-object :kind "fragment" :children children :pos open-pos)))
+        ;; Element or Component <tag ...>...</tag>
+        (let* ((tag (read-name c "expected tag name after `<`"))
+               (attrs (js-array))
+               (self-closing false)
+               (tag-ended false))
+          (while (not tag-ended)
+            (skip-ws c)
+            (when (>= (get c :pos) (get c :len))
+              (throw (make-compile-error (get c :file) (get open-pos :line) (get open-pos :col)
+                                         "ELX-SYNTAX-UNCLOSED-TAG"
+                                         (str "unclosed opening tag `<" tag ">`"))))
+            (cond
+              ((starts-with-at? c "/>")
+                (advance-n c 2)
+                (setq self-closing t
+                      tag-ended t))
+              ((= (peek-at c) ">")
+                (advance-one c)
+                (setq tag-ended t))
+              (t
+                (let* ((attr-pos (cursor-pos c))
+                       (aname (read-name c (str "expected attribute name in `<" tag ">`"))))
+                  (skip-ws c)
+                  (if (= (peek-at c) "=")
+                    (progn
+                      (advance-one c)
+                      (skip-ws c)
+                      (cond
+                        ((= (peek-at c) "\"")
+                          (let* ((raw-str (scan-string c))
+                                 (unquoted (js-call raw-str :slice 1 (1- (js-length raw-str)))))
+                            (js-call attrs :push (js-object :name aname :kind "static" :value unquoted :pos attr-pos))))
+                        ((= (peek-at c) "{")
+                          (let ((expr-ast (parse-brace-expr c)))
+                            (js-call attrs :push (js-object :name aname :kind "expr" :expr expr-ast :pos attr-pos))))
+                        (t
+                          (throw (make-compile-error (get c :file) (get c :line) (get c :col)
+                                                     "ELX-SYNTAX-ATTR-VALUE"
+                                                     (str "attribute `" aname "` requires `\"...\"` or `{...}`"))))))
+                    (js-call attrs :push (js-object :name aname :kind "bool" :value t :pos attr-pos)))))))
+          (let ((children (if self-closing (js-array) (parse-elx-children c tag open-pos false))))
+            (js-object
+              :kind "element"
+              :tag tag
+              :attrs attrs
+              :children children
+              :pos open-pos))))))
+
+  (defun parse-elx-children (c tag open-pos is-frag)
+    (let ((children (js-array))
+          (closed false))
+      (while (and (< (get c :pos) (get c :len)) (not closed))
+        (cond
+          ((starts-with-at? c "</")
+            (let ((close-pos (cursor-pos c)))
+              (advance-n c 2)
+              (if is-frag
+                (progn
+                  (skip-ws c)
+                  (unless (= (peek-at c) ">")
+                    (throw (make-compile-error (get c :file) (get close-pos :line) (get close-pos :col)
+                                               "ELX-SYNTAX-MISMATCH-TAG"
+                                               "expected `</>` closing fragment tag")))
+                  (advance-one c)
+                  (setq closed t))
+                (let ((close-tag (read-name c "expected closing tag name after `</`")))
+                  (skip-ws c)
+                  (unless (= (peek-at c) ">")
+                    (throw (make-compile-error (get c :file) (get close-pos :line) (get close-pos :col)
+                                               "ELX-SYNTAX-UNCLOSED-TAG"
+                                               (str "expected `>` after `</" close-tag "`"))))
+                  (advance-one c)
+                  (unless (= close-tag tag)
+                    (throw (make-compile-error (get c :file) (get close-pos :line) (get close-pos :col)
+                                               "ELX-SYNTAX-MISMATCH-TAG"
+                                               (str "closing tag `</" close-tag ">` does not match opening `<" tag ">` at line " (get open-pos :line)))))
+                  (setq closed t)))))
+          ((open-elx-tag? c)
+            (js-call children :push (parse-elx-node c)))
+          ((= (peek-at c) "{")
+            (js-call children :push (parse-brace-expr c)))
+          ((= (peek-at c) "<")
+            (let ((bad-pos (cursor-pos c)))
+              (throw (make-compile-error (get c :file) (get bad-pos :line) (get bad-pos :col)
+                                         "ELX-SYNTAX-UNEXPECTED"
+                                         "unexpected `<` in element children (use `\"<\"` inside `{...}` if literal)"))))
+          (t
+            (let ((st (get c :pos))
+                  (orig (cursor-pos c)))
+              (while (and (< (get c :pos) (get c :len))
+                          (not (= (peek-at c) "<"))
+                          (not (= (peek-at c) "{")))
+                (advance-one c))
+              (let ((norm (normalize-text (js-call (get c :src) :slice st (get c :pos)))))
+                (when (> (js-length norm) 0)
+                  (js-call children :push (js-object :kind "text" :value norm :pos orig))))))))
+      (unless closed
+        (throw (make-compile-error (get c :file) (get open-pos :line) (get open-pos :col)
+                                   "ELX-SYNTAX-UNCLOSED-TAG"
+                                   (if is-frag
+                                     "unclosed fragment `<>` missing `</>`"
+                                     (str "unclosed tag `<" tag ">` missing `</" tag ">`")))))
+      children))
+
+  ;; ============================================================================
+  ;; Lowering AST -> Eliscript Code + Hoisted Templates + Source Segments
+  ;; ============================================================================
+
+  (defun component-tag? (tag)
+    (or (ascii-upper? (js-call tag :charAt 0))
+        (js-call tag :includes ".")
+        (js-call tag :includes "/")))
+
+  (defun make-emitter ()
+    (js-object
+      :templates (js-array)
+      :tmplSeq 0
+      :varSeq 0
+      :usesDom false
+      :usesCore false))
+
+  (defun next-var (em prefix)
+    (let ((n (get em :varSeq)))
+      (put em :varSeq (1+ n))
+      (str prefix n)))
+
+  (defun emit-pieces-str (em pieces)
+    (let ((parts (js-array))
+          (i 0))
+      (while (< i (js-length pieces))
+        (let ((p (aref pieces i)))
+          (if (= (get p :kind) "raw")
+            (js-call parts :push (get p :text))
+            (js-call parts :push (lower-node-to-str em p))))
+        (setq i (1+ i)))
+      (js-call parts :join "")))
+
+  (defun emit-expr-str (em expr-ast)
+    (emit-pieces-str em (get expr-ast :pieces)))
+
+  (defun build-static-template (em node path bindings in-svg)
+    (let* ((tag (get node :tag))
+           (next-svg (cond
+                       ((= tag "svg") t)
+                       ((= tag "foreignObject") false)
+                       (t in-svg)))
+           (attrs (get node :attrs))
+           (children (get node :children))
+           (static-attrs (js-array))
+           (static-class "")
+           (dyn-class nil)
+           (ai 0))
+      ;; Pass 1: separate static vs dynamic attributes
+      (while (< ai (js-length attrs))
+        (let* ((attr (aref attrs ai))
+               (aname (get attr :name))
+               (akind (get attr :kind)))
+          (cond
+            ((and (= aname "class") (= akind "static"))
+              (setq static-class (if (= static-class "") (get attr :value) (str static-class " " (get attr :value)))))
+            ((and (= aname "class") (= akind "expr"))
+              (setq dyn-class (get attr :expr)))
+            ((= akind "static")
+              (js-call static-attrs :push (str aname "=\"" (escape-html-attr (get attr :value)) "\"")))
+            ((= akind "bool")
+              (js-call static-attrs :push aname))
+            ((= aname "ref")
+              (js-call bindings :push (js-object :kind "ref" :path (js-call path :slice) :expr (get attr :expr) :isSvg next-svg)))
+            ((or (= aname "style") (js-call aname :startsWith "class:")
+                 (js-call aname :startsWith "on:")
+                 (and (> (js-length aname) 2) (js-call aname :startsWith "on") (ascii-upper? (js-call aname :charAt 2))))
+              (cond
+                ((= aname "style")
+                  (js-call bindings :push (js-object :kind "style" :path (js-call path :slice) :expr (get attr :expr) :isSvg next-svg)))
+                ((js-call aname :startsWith "class:")
+                  (js-call bindings :push (js-object :kind "class-toggle" :name (js-call aname :slice 6) :path (js-call path :slice) :expr (get attr :expr))))
+                (t
+                  (js-call bindings :push (js-object :kind "event" :name aname :path (js-call path :slice) :expr (get attr :expr))))))
+            (t
+              (js-call bindings :push (js-object :kind "prop" :name aname :path (js-call path :slice) :expr (get attr :expr) :isSvg next-svg)))))
+        (setq ai (1+ ai)))
+      (when (> (js-length static-class) 0)
+        (js-call static-attrs :unshift (str "class=\"" (escape-html-attr static-class) "\"")))
+      (when (not (nil? dyn-class))
+        (js-call bindings :push (js-object :kind "class" :path (js-call path :slice) :staticClass static-class :expr dyn-class)))
+      ;; Pass 2: serialize children HTML & collect child slot markers
+      (let* ((void? (and (not next-svg) (Object/hasOwn VOID_TAGS tag)))
+             (html-parts (js-array))
+             (ci 0)
+             (dom-child-idx 0))
+        (while (< ci (js-length children))
+          (let ((ch (aref children ci)))
+            (cond
+              ((= (get ch :kind) "text")
+                (js-call html-parts :push (escape-html-text (get ch :value)))
+                (setq dom-child-idx (1+ dom-child-idx)))
+              ((and (= (get ch :kind) "element") (not (component-tag? (get ch :tag))))
+                (let ((sub-path (js-call path :concat (js-array dom-child-idx))))
+                  (js-call html-parts :push (build-static-template em ch sub-path bindings next-svg))
+                  (setq dom-child-idx (1+ dom-child-idx))))
+              (t
+                ;; Dynamic child (expr, component, or fragment) gets a comment marker in template
+                (let ((marker-path (js-call path :concat (js-array dom-child-idx))))
+                  (js-call html-parts :push "<!---->")
+                  (js-call bindings :push (js-object :kind "child" :parentPath (js-call path :slice) :markerPath marker-path :node ch))
+                  (setq dom-child-idx (1+ dom-child-idx))))))
+          (setq ci (1+ ci)))
+        (let ((open-tag (if (> (js-length static-attrs) 0)
+                          (str "<" tag " " (js-call static-attrs :join " ") ">")
+                          (str "<" tag ">"))))
+          (if void?
+            open-tag
+            (str open-tag (js-call html-parts :join "") "</" tag ">"))))))
+
+  (defun emit-path-array (path)
+    (if (= (js-length path) 0)
+      "(js-array)"
+      (str "(js-array " (js-call path :join " ") ")")))
+
+  (defun lower-element (em node)
+    (let ((tag (get node :tag)))
+      (if (component-tag? tag)
+        ;; Component call with lazy reactive getter props
+        (let ((attrs (get node :attrs))
+              (children (get node :children))
+              (prop-entries (js-array))
+              (ai 0))
+          (put em :usesDom t)
+          (while (< ai (js-length attrs))
+            (let* ((a (aref attrs ai))
+                   (k (JSON/stringify (get a :name))))
+              (cond
+                ((= (get a :kind) "static")
+                  (js-call prop-entries :push (str "(js-array " k " " (JSON/stringify (get a :value)) " false)")))
+                ((= (get a :kind) "bool")
+                  (js-call prop-entries :push (str "(js-array " k " t false)")))
+                (t
+                  (js-call prop-entries :push (str "(js-array " k " (lambda () " (emit-expr-str em (get a :expr)) ") t)")))))
+            (setq ai (1+ ai)))
+          (when (> (js-length children) 0)
+            (let ((child-expr nil))
+              (if (= (js-length children) 1)
+                (let ((ch (aref children 0)))
+                  (setq child-expr
+                        (cond
+                          ((= (get ch :kind) "text") (JSON/stringify (get ch :value)))
+                          ((= (get ch :kind) "expr") (emit-expr-str em ch))
+                          (t (lower-node-to-str em ch)))))
+                (let ((cparts (js-array))
+                      (ci 0))
+                  (while (< ci (js-length children))
+                    (let ((ch (aref children ci)))
+                      (js-call cparts :push
+                               (cond
+                                 ((= (get ch :kind) "text") (JSON/stringify (get ch :value)))
+                                 ((= (get ch :kind) "expr") (emit-expr-str em ch))
+                                 (t (lower-node-to-str em ch)))))
+                    (setq ci (1+ ci)))
+                  (setq child-expr (str "(js-array " (js-call cparts :join " ") ")"))))
+              (js-call prop-entries :push (str "(js-array \"children\" (lambda () " child-expr ") t)"))))
+          (let ((arg-str (if (= (js-length prop-entries) 0)
+                           "(_elxDom/make-props (js-array))"
+                           (str "(_elxDom/make-props (js-array " (js-call prop-entries :join " ") "))"))))
+            (str "(" tag " " arg-str ")")))
+        ;; Intrinsic DOM element: hoist whole static subtree <template>
+        (let* ((is-svg (= tag "svg"))
+               (bindings (js-array))
+               (html (build-static-template em node (js-array) bindings is-svg))
+               (tid (get em :tmplSeq))
+               (tname (str "_elx_t" tid))
+               (rname (next-var em "_elx_r")))
+          (put em :tmplSeq (1+ tid))
+          (put em :usesDom t)
+          (js-call (get em :templates) :push
+                   (str "(defconst " tname " (_elxDom/template " (JSON/stringify html) (if is-svg " t" " false") "))"))
+          (if (= (js-length bindings) 0)
+            (str "(funcall " tname ")")
+            (let* ((node-vars (new globalThis/Map))
+                   (lets (js-array (str "(" rname " (funcall " tname "))")))
+                   (stmts (js-array))
+                  (ensure-node-var
+                    (lambda (path)
+                      (let ((pk (js-call path :join ",")))
+                        (if (= pk "")
+                          rname
+                          (let ((existing (js-call node-vars :get pk)))
+                            (if (not (nullish? existing))
+                              existing
+                              (let ((vn (next-var em "_elx_n")))
+                                (js-call node-vars :set pk vn)
+                                (js-call lets :push (str "(" vn " (_elxDom/walk-path " rname " " (emit-path-array path) "))"))
+                                vn)))))))
+                  (bi 0))
+              (while (< bi (js-length bindings))
+                (let* ((b (aref bindings bi))
+                       (bk (get b :kind)))
+                  (cond
+                    ((= bk "child")
+                      (let* ((pvar (funcall ensure-node-var (get b :parentPath)))
+                             (mvar (funcall ensure-node-var (get b :markerPath)))
+                             (cnode (get b :node))
+                             (ck (get cnode :kind)))
+                        (if (= ck "expr")
+                          (js-call stmts :push (str "(_elxDom/insert " pvar " (lambda () " (emit-expr-str em cnode) ") " mvar ")"))
+                          (js-call stmts :push (str "(_elxDom/insert " pvar " " (lower-node-to-str em cnode) " " mvar ")")))))
+                    ((= bk "event")
+                      (let ((elvar (funcall ensure-node-var (get b :path))))
+                        (js-call stmts :push (str "(_elxDom/add-event " elvar " " (JSON/stringify (get b :name)) " " (emit-expr-str em (get b :expr)) ")"))))
+                    ((= bk "ref")
+                      (let ((elvar (funcall ensure-node-var (get b :path))))
+                        (js-call stmts :push (str "(_elxDom/use-ref " elvar " " (emit-expr-str em (get b :expr)) ")"))))
+                    ((= bk "class")
+                      (let ((elvar (funcall ensure-node-var (get b :path))))
+                        (put em :usesCore t)
+                        (js-call stmts :push (str "(_elxCore/effect (lambda () (_elxDom/set-class " elvar " " (JSON/stringify (get b :staticClass)) " " (emit-expr-str em (get b :expr)) ")))"))))
+                    ((= bk "class-toggle")
+                      (let ((elvar (funcall ensure-node-var (get b :path))))
+                        (put em :usesCore t)
+                        (js-call stmts :push (str "(_elxCore/effect (lambda () (_elxDom/set-class-toggle " elvar " " (JSON/stringify (get b :name)) " " (emit-expr-str em (get b :expr)) ")))"))))
+                    ((= bk "style")
+                      (let ((elvar (funcall ensure-node-var (get b :path)))
+                            (svar (next-var em "_elx_s")))
+                        (put em :usesCore t)
+                        (js-call lets :push (str "(" svar " nil)"))
+                        (js-call stmts :push (str "(_elxCore/effect (lambda () (setq " svar " (_elxDom/set-style " elvar " " (emit-expr-str em (get b :expr)) " " svar "))))"))))
+                    ((= bk "prop")
+                      (let ((elvar (funcall ensure-node-var (get b :path))))
+                        (put em :usesCore t)
+                        (js-call stmts :push (str "(_elxCore/effect (lambda () (_elxDom/set-prop " elvar " " (JSON/stringify (get b :name)) " " (emit-expr-str em (get b :expr)) (if (get b :isSvg) " t" " false") ")))"))))))
+                (setq bi (1+ bi)))
+              (str "(let* (" (js-call lets :join " ") ") " (js-call stmts :join " ") " " rname ")")))))))
+
+  (defun lower-node-to-str (em node)
+    (cond
+      ((= (get node :kind) "element") (lower-element em node))
+      ((= (get node :kind) "fragment")
+        (let ((children (get node :children)))
+          (cond
+            ((= (js-length children) 0) "nil")
+            ((= (js-length children) 1)
+              (let ((ch (aref children 0)))
+                (cond
+                  ((= (get ch :kind) "text") (JSON/stringify (get ch :value)))
+                  ((= (get ch :kind) "expr") (emit-expr-str em ch))
+                  (t (lower-node-to-str em ch)))))
+            (t
+              (let ((parts (js-array))
+                    (ci 0))
+                (while (< ci (js-length children))
+                  (let ((ch (aref children ci)))
+                    (js-call parts :push
+                             (cond
+                               ((= (get ch :kind) "text") (JSON/stringify (get ch :value)))
+                               ((= (get ch :kind) "expr") (emit-expr-str em ch))
+                               (t (lower-node-to-str em ch)))))
+                  (setq ci (1+ ci)))
+                (str "(js-array " (js-call parts :join " ") ")"))))))
+      ((= (get node :kind) "expr") (emit-expr-str em node))
+      (t (get node :text))))
+
+  ;; ============================================================================
+  ;; Module Header Injection & Top-Level Compilation
+  ;; ============================================================================
+
+  (defun find-prelude-insertion-offset (eli-text)
+    ;; If compiled text begins with `(module <name>`, insert hoisted imports/templates
+    ;; directly after `(module <name>`.
+    (let* ((len (js-length eli-text))
+           (has-module false)
+           (insert-at -1)
+           (pos 0)
+           (in-str false)
+           (esc false)
+           (in-cmt false)
+           (depth 0)
+           (header-checked false))
+      (while (and (< pos len) (not header-checked))
+        (let ((ch (js-call eli-text :charAt pos)))
+          (cond
+            (in-cmt
+              (when (= ch "\n") (setq in-cmt false)))
+            (in-str
+              (if esc
+                (setq esc false)
+                (if (= ch "\\") (setq esc t) (when (= ch "\"") (setq in-str false)))))
+            ((= ch ";") (setq in-cmt t))
+            ((= ch "\"") (setq in-str t))
+            ((= ch "(")
+              (when (= depth 0)
+                (let ((rest (js-call eli-text :slice (1+ pos))))
+                  (when (js-call rest :startsWith "module")
+                    (setq has-module t))))
+              (setq depth (1+ depth))
+              (when (and has-module (= depth 1))
+                (let ((k (1+ pos)))
+                  (while (and (< k len) (not (ws? (js-call eli-text :charAt k))))
+                    (setq k (1+ k)))
+                  (while (and (< k len) (ws? (js-call eli-text :charAt k)))
+                    (setq k (1+ k)))
+                  (while (and (< k len) (not (ws? (js-call eli-text :charAt k))) (not (= (js-call eli-text :charAt k) ")")))
+                    (setq k (1+ k)))
+                  (setq insert-at k
+                        header-checked t))))
+            (t nil)))
+        (setq pos (1+ pos)))
+      (if has-module insert-at -1)))
+
+  (defun emit-segments-for-pieces (pieces em filename source)
+    (let* ((chunks (js-array))
+           (segments (js-array))
+          (gen-line 0)
+          (gen-col 0)
+          (append-chunk
+            (lambda (text orig-pos)
+              (when (not (nullish? orig-pos))
+                (js-call segments :push
+                         (js-object
+                           :genLine gen-line
+                           :genCol gen-col
+                           :origLine (1- (get orig-pos :line))
+                           :origCol (get orig-pos :col))))
+              (js-call chunks :push text)
+              (let ((ti 0)
+                    (tlen (js-length text)))
+                (while (< ti tlen)
+                  (if (= (js-call text :charAt ti) "\n")
+                    (setq gen-line (1+ gen-line)
+                          gen-col 0)
+                    (setq gen-col (1+ gen-col)))
+                  (setq ti (1+ ti)))))))
+      (let ((i 0))
+        (while (< i (js-length pieces))
+          (let ((p (aref pieces i)))
+            (if (= (get p :kind) "raw")
+              (funcall append-chunk (get p :text) (get p :pos))
+              (funcall append-chunk (lower-node-to-str em p) (get p :pos))))
+          (setq i (1+ i))))
+      (let* ((body-code (js-call chunks :join ""))
+             (hoist-lines (js-array)))
+        (when (get em :usesCore)
+          (js-call hoist-lines :push "  (import \"elide/core\" :as _elxCore)"))
+        (when (get em :usesDom)
+          (js-call hoist-lines :push "  (import \"elide/dom\" :as _elxDom)"))
+        (let ((ti 0)
+              (tmpls (get em :templates)))
+          (while (< ti (js-length tmpls))
+            (js-call hoist-lines :push (str "  " (aref tmpls ti)))
+            (setq ti (1+ ti))))
+        (if (= (js-length hoist-lines) 0)
+          (js-object :code body-code :map (build-source-map filename source segments))
+          (let* ((hoist-block (str "\n" (js-call hoist-lines :join "\n") "\n"))
+                 (ins-off (find-prelude-insertion-offset body-code))
+                 (shift-lines (1- (js-length (js-call hoist-block :split "\n"))))
+                 (final-code (if (>= ins-off 0)
+                               (str (js-call body-code :slice 0 ins-off) hoist-block (js-call body-code :slice ins-off))
+                               (str (js-call hoist-lines :join "\n") "\n" body-code)))
+                 (adjusted-segs (js-array))
+                 (si 0))
+            (while (< si (js-length segments))
+              (let ((s (aref segments si)))
+                (js-call adjusted-segs :push
+                         (js-object
+                           :genLine (+ (get s :genLine) (if (< ins-off 0) shift-lines (if (> (get s :genLine) 0) shift-lines 0)))
+                           :genCol (get s :genCol)
+                           :origLine (get s :origLine)
+                           :origCol (get s :origCol))))
+              (setq si (1+ si)))
+            (js-object
+              :code final-code
+              :map (build-source-map filename source adjusted-segs)
+              :templates (get em :templates)))))))
+
+  (defun parse-elx (source &optional filename)
+    (let* ((fname (or filename "<input>.elx"))
+           (c (make-cursor source fname))
+           (pieces (scan-segment c false 0)))
+      (js-object :file fname :pieces pieces)))
+
+  (defun compile-elx (source &optional filename _options)
+    (let* ((fname (or filename "<input>.elx"))
+           (parsed (parse-elx source fname))
+           (em (make-emitter))
+           (res (emit-segments-for-pieces (get parsed :pieces) em fname source)))
+      (js-object
+        :code (get res :code)
+        :map (get res :map)
+        :templates (or (get res :templates) (js-array))
+        :warnings (js-array))))
+
+  (defun compile-elx-to-js (source filename eli-compiler)
+    (let* ((fname (or filename "<input>.elx"))
+           (elx-res (compile-elx source fname))
+           (eli-code (get elx-res :code))
+           (js-res (js-call eli-compiler :compile_string_with_source_map eli-code (str fname ".eli")))
+           (js-map-obj (JSON/parse (get js-res :sourceMap))))
+      ;; Preserve original .elx source path and contents in output Source Map v3
+      (put js-map-obj :sources (js-array fname))
+      (put js-map-obj :sourcesContent (js-array source))
+      (js-object
+        :eliCode eli-code
+        :elxMap (get elx-res :map)
+        :javascript (get js-res :javascript)
+        :sourceMap (JSON/stringify js-map-obj)
+        :templates (get elx-res :templates))))
+
+  ;; CamelCase aliases
+  (defconst parseElx parse-elx)
+  (defconst compileElx compile-elx)
+  (defconst compileElxToJs compile-elx-to-js)
+
+  (export
+    parse-elx parseElx
+    compile-elx compileElx
+    compile-elx-to-js compileElxToJs))

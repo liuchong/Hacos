@@ -1,0 +1,145 @@
+(module hacos.app.session.timeline
+  (import "elide/core" signal)
+  (import "elide/dom" Show For)
+  (import "elide/overlay" Dialog)
+  (import "elide/virtual" VirtualList)
+  (import "../../../kit/src/markdown.elx" Markdown)
+  (import "../../../kit/src/diff.elx" DiffView)
+  (import "../../../kit/src/icons.elx" Icon)
+
+  (defun ContextTelemetryModal (props)
+    (let* ((open (lambda () (get props :open)))
+           (tel (lambda () (or (get props :telemetry) (js-object :totalTokens 0 :budgetTokens 128000))))
+           (layers (lambda ()
+                     (let ((v (funcall tel)))
+                       (js-array
+                         (js-object :name "L0 System" :tokens (or (get v :l0System) 0))
+                         (js-object :name "L1 Safety" :tokens (or (get v :l1Safety) 0))
+                         (js-object :name "L2 Workspace" :tokens (or (get v :l2Workspace) 0))
+                         (js-object :name "L3 Memory" :tokens (or (get v :l3Memory) 0))
+                         (js-object :name "L4 History" :tokens (or (get v :l4History) 0))
+                         (js-object :name "L5 Tools" :tokens (or (get v :l5Tools) 0)))))))
+      <Dialog open={(funcall open)} onClose={(get props :onClose)}>
+        <div data-testid="context-telemetry-modal" class="hacos-modal-card">
+          <div class="hacos-modal-head">
+            <h3 class="text-sm font-semibold">L0–L5 上下文分层统计</h3>
+            <button type="button" class="hacos-btn hacos-btn-ghost hacos-btn-xs" onClick={(lambda (_ev) (when (= (value-type (get props :onClose)) "function") (js-call props :onClose)))}>关闭</button>
+          </div>
+          <div class="hacos-modal-body">
+            <div class="text-xs mb-2">
+              {(str (or (get (funcall tel) :totalTokens) 0) " / " (or (get (funcall tel) :budgetTokens) 128000) " tokens")}
+            </div>
+            <For each={layers}>
+              {(lambda (layer _i)
+                <div class="hacos-usage-row">
+                  <span>{(get (funcall layer) :name)}</span>
+                  <span class="font-mono">{(str (get (funcall layer) :tokens))}</span>
+                </div>)}
+            </For>
+          </div>
+        </div>
+      </Dialog>))
+
+  (defun ToolCallCard (props)
+    (let* ((item (lambda () (or (get props :item) (js-object))))
+           (store (get props :store))
+           (status (lambda () (or (get (funcall item) :status) "ok")))
+           (is-ok (lambda () (= (funcall status) "ok")))
+           (exp-pair (signal (not (= (or (get (get props :item) :status) "ok") "ok"))))
+           (expanded (aref exp-pair 0))
+           (set-expanded (aref exp-pair 1)))
+      <div
+        data-component="tool-card"
+        data-tool-status={(funcall status)}
+        data-collapsed={(if (not (funcall expanded)) "true" "false")}
+        data-attention={(if (not (funcall is-ok)) "true" "false")}
+        class={(str "hacos-tool-card " (if (not (funcall is-ok)) "hacos-tool-card-attention" "hacos-tool-card-ok"))}
+      >
+        <button
+          type="button"
+          class="hacos-tool-head"
+          onClick={(lambda (_ev) (funcall set-expanded (not (funcall expanded))))}
+        >
+          <div class="flex items-center gap-2">
+            <Icon name={(if (funcall is-ok) "check" "alert")} size={14} />
+            <span class="font-mono text-xs font-medium">{(or (get (funcall item) :tool) "tool")}</span>
+            <span class="text-xs opacity-75">{(or (get (funcall item) :summary) "")}</span>
+          </div>
+          <span class="text-xs">{(if (funcall expanded) "收起" "展开")}</span>
+        </button>
+
+        <Show when={(funcall expanded)}>
+          <div class="hacos-tool-body">
+            <Show when={(get (funcall item) :output)}>
+              <pre class="hacos-tool-output">{(get (funcall item) :output)}</pre>
+            </Show>
+            <Show when={(get (funcall item) :patch)}>
+              <DiffView filename={(get (funcall item) :path)} patch={(get (funcall item) :patch)} />
+            </Show>
+            <Show when={(= (funcall status) "pending_approval")}>
+              <div class="hacos-approval-bar" data-testid="permission-approval-bar">
+                <span class="text-xs font-medium">{(str "风险等级 " (or (get (funcall item) :riskLevel) "R3") " · 需要审批")}</span>
+                <div class="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-action="approve-once"
+                    class="hacos-btn hacos-btn-primary hacos-btn-xs"
+                    onClick={(lambda (_ev) (when store (js-call store :replyPermission (get (funcall item) :id) "once")))}
+                  >允许一次</button>
+                  <button
+                    type="button"
+                    data-action="approve-always"
+                    class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+                    onClick={(lambda (_ev) (when store (js-call store :replyPermission (get (funcall item) :id) "always")))}
+                  >始终允许</button>
+                  <button
+                    type="button"
+                    data-action="approve-deny"
+                    class="hacos-btn hacos-btn-danger hacos-btn-xs"
+                    onClick={(lambda (_ev) (when store (js-call store :replyPermission (get (funcall item) :id) "deny")))}
+                  >拒绝</button>
+                </div>
+              </div>
+            </Show>
+          </div>
+        </Show>
+      </div>))
+
+  (defun TimelineRow (props)
+    (let* ((item (or (get props :item) (js-object)))
+           (kind (or (get item :kind) "assistant")))
+      (cond
+        ((= kind "tool")
+          <ToolCallCard item={item} store={(get props :store)} />)
+        (t
+          <div
+            data-component="timeline-message"
+            data-message-kind={kind}
+            class={(str "hacos-msg-card " (if (= kind "user") "hacos-msg-user" "hacos-msg-assistant"))}
+          >
+            <div class="hacos-msg-meta">
+              <span class="font-medium text-xs">{(or (get item :author) kind)}</span>
+              <Show when={(get item :model)}>
+                <span class="hacos-badge hacos-badge-default">{(get item :model)}</span>
+              </Show>
+            </div>
+            <Markdown content={(or (get item :text) "")} />
+          </div>))))
+
+  (defun SessionTimelineView (props)
+    (let* ((store (get props :store))
+           (items (lambda () (or (and store (funcall (get store :timeline))) (get props :items) (js-array)))))
+      <div data-component="session-timeline" class="hacos-timeline-wrap">
+        <VirtualList
+          items={items}
+          estimateSize={(or (get props :estimateSize) 68)}
+          overscan={(or (get props :overscan) 5)}
+          viewportHeight={(or (get props :viewportHeight) 520)}
+          class="hacos-timeline-list"
+          renderItem={(lambda (item _idx)
+                        <TimelineRow item={item} store={store} />)}
+        />
+      </div>))
+
+  (export
+    ContextTelemetryModal ToolCallCard TimelineRow SessionTimelineView))

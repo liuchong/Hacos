@@ -1,0 +1,143 @@
+(module hacos.app.mesh.topology_layout
+  ;; Pure Eliscript layered graph layout & cubic Bezier edge routing for 6 node kinds & 120+ nodes.
+
+  (defconst COLUMN_ORDER
+    (js-object
+      :im_source 0
+      :subscription_group 1
+      :internal_session 2
+      :child_session 3
+      :external_agent 3
+      :remote_node 4))
+
+  (defconst NODE_WIDTH 196)
+  (defconst NODE_HEIGHT 72)
+  (defconst COL_GAP 260)
+  (defconst ROW_GAP 96)
+  (defconst PAD_X 48)
+  (defconst PAD_Y 48)
+
+  (defun node-column (kind)
+    (if (Object/hasOwn COLUMN_ORDER kind) (aref COLUMN_ORDER kind) 2))
+
+  (defun compute-topology-layout (graph)
+    (let* ((nodes (or (and graph (get graph :nodes)) (js-array)))
+           (edges (or (and graph (get graph :edges)) (js-array)))
+           (col-buckets (js-array (js-array) (js-array) (js-array) (js-array) (js-array)))
+           (positions (new globalThis/Map))
+           (laid-out-nodes (js-array))
+           (laid-out-edges (js-array))
+           (max-x 600)
+           (max-y 420)
+           (ni 0))
+      (while (< ni (js-length nodes))
+        (let* ((n (aref nodes ni))
+               (k (or (get n :kind) "internal_session"))
+               (col (node-column k))
+               (bucket (aref col-buckets col)))
+          (js-call bucket :push n))
+        (setq ni (1+ ni)))
+      (let ((ci 0))
+        (while (< ci (js-length col-buckets))
+          (let ((bucket (aref col-buckets ci))
+                (ri 0))
+            (while (< ri (js-length bucket))
+              (let* ((n (aref bucket ri))
+                     (nid (or (get n :nodeId) (get n :node_id)))
+                     (x (+ PAD_X (* ci COL_GAP)))
+                     (y (+ PAD_Y (* ri ROW_GAP)))
+                     (placed (js-object
+                               :nodeId nid
+                               :kind (get n :kind)
+                               :label (or (get n :label) nid)
+                               :state (or (get n :state) "unknown")
+                               :metadata (or (get n :metadata) (js-object))
+                               :x x
+                               :y y
+                               :width NODE_WIDTH
+                               :height NODE_HEIGHT
+                               :cx (+ x (/ NODE_WIDTH 2))
+                               :cy (+ y (/ NODE_HEIGHT 2)))))
+                (js-call positions :set nid placed)
+                (js-call laid-out-nodes :push placed)
+                (when (> (+ x NODE_WIDTH PAD_X) max-x) (setq max-x (+ x NODE_WIDTH PAD_X)))
+                (when (> (+ y NODE_HEIGHT PAD_Y) max-y) (setq max-y (+ y NODE_HEIGHT PAD_Y))))
+              (setq ri (1+ ri))))
+          (setq ci (1+ ci))))
+      (let ((ei 0))
+        (while (< ei (js-length edges))
+          (let* ((e (aref edges ei))
+                 (src-id (or (get e :sourceNodeId) (get e :source_node_id)))
+                 (dst-id (or (get e :targetNodeId) (get e :target_node_id)))
+                 (src (js-call positions :get src-id))
+                 (dst (js-call positions :get dst-id)))
+            (when (and (not (nullish? src)) (not (nullish? dst)))
+              (let* ((sx (+ (get src :x) NODE_WIDTH))
+                     (sy (get src :cy))
+                     (tx (get dst :x))
+                     (ty (get dst :cy))
+                     (dx (Math/max 48 (* (Math/abs (- tx sx)) 0.45)))
+                     (path (str "M " sx " " sy " C " (+ sx dx) " " sy ", " (- tx dx) " " ty ", " tx " " ty))
+                     (mx (/ (+ sx tx) 2))
+                     (my (/ (+ sy ty) 2)))
+                (js-call laid-out-edges :push
+                         (js-object
+                           :edgeId (or (get e :edgeId) (get e :edge_id))
+                           :kind (or (get e :kind) "subscription")
+                           :sourceNodeId src-id
+                           :targetNodeId dst-id
+                           :refId (or (get e :refId) (get e :ref_id) "")
+                           :enabled (not (eq (get e :enabled) false))
+                           :metadata (or (get e :metadata) (js-object))
+                           :sx sx
+                           :sy sy
+                           :tx tx
+                           :ty ty
+                           :mx mx
+                           :my my
+                           :svgPath path)))))
+          (setq ei (1+ ei))))
+      (js-object
+        :nodes laid-out-nodes
+        :edges laid-out-edges
+        :width max-x
+        :height max-y)))
+
+  (defun filter-topology-graph (layout visible-kinds query-text)
+    (let* ((q (js-call (js-call (or query-text "") :trim) :toLowerCase))
+           (nodes (get layout :nodes))
+           (edges (get layout :edges))
+           (kept-ids (new globalThis/Set))
+           (matched-ids (new globalThis/Set))
+           (out-nodes (js-array))
+           (out-edges (js-array))
+           (ni 0))
+      (while (< ni (js-length nodes))
+        (let* ((n (aref nodes ni))
+               (kind (get n :kind))
+               (label-l (js-call (str (get n :label)) :toLowerCase))
+               (id-l (js-call (str (get n :nodeId)) :toLowerCase))
+               (kind-ok (if (nullish? visible-kinds) t (not (eq (aref visible-kinds kind) false))))
+               (hits? (or (= (js-length q) 0) (js-call label-l :includes q) (js-call id-l :includes q))))
+          (when kind-ok
+            (js-call kept-ids :add (get n :nodeId))
+            (when (and (> (js-length q) 0) hits?)
+              (js-call matched-ids :add (get n :nodeId)))
+            (let ((copy (Object/assign (js-object) n (js-object :highlighted hits?))))
+              (js-call out-nodes :push copy))))
+        (setq ni (1+ ni)))
+      (let ((ei 0))
+        (while (< ei (js-length edges))
+          (let ((e (aref edges ei)))
+            (when (and (js-call kept-ids :has (get e :sourceNodeId))
+                       (js-call kept-ids :has (get e :targetNodeId)))
+              (js-call out-edges :push e)))
+          (setq ei (1+ ei))))
+      (js-object
+        :nodes out-nodes
+        :edges out-edges
+        :matchedIds matched-ids
+        :width (get layout :width)
+        :height (get layout :height))))
+
+  (export NODE_WIDTH NODE_HEIGHT compute-topology-layout filter-topology-graph))

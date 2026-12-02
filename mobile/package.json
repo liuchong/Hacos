@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@hacos/mobile",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "license": "1PL-1.0",
+  "scripts": {
+    "test": "bun ../ui/run.mjs ../ui/build/test-runner.eli tests",
+    "sync": "bun run --cwd ../ui build:mobile && bunx cap sync",
+    "build:android": "cd android && ./gradlew testDebugUnitTest assembleDebug",
+    "build:ios-sim": "xcodebuild -workspace ios/App/App.xcworkspace -scheme App -sdk iphonesimulator -configuration Debug IPHONEOS_DEPLOYMENT_TARGET=15.0 CODE_SIGNING_ALLOWED=NO -derivedDataPath ios/DerivedData build"
+  },
+  "dependencies": {
+    "@capacitor/app": "^7.0.0",
+    "@capacitor/cli": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/haptics": "^7.0.0",
+    "@capacitor/network": "^7.0.0",
+    "@capacitor/preferences": "^7.0.0",
+    "@capacitor/push-notifications": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/ios": "^7.0.0"
+  }
+}

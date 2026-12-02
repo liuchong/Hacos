@@ -1,0 +1,11 @@
+{
+  "name": "elide-overlay",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.mjs",
+    "./src": "./src/index.eli"
+  },
+  "license": "0PL-1.0"
+}

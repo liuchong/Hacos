@@ -1,0 +1,90 @@
+(module hacos.app.tests.collab
+  (import "elide/dom" mount)
+  (import "../src/collab/drawer.elx" CollabDrawerElx)
+  (import "../src/collab/message-card.elx" CollabMessageCardElx)
+
+  (defun make-container ()
+    (let ((el (js-call globalThis/document :createElement "div")))
+      (js-call (get globalThis/document :body) :appendChild el)
+      el))
+
+  (defun cleanup (handle el)
+    (when (and handle (= (value-type (get handle :dispose)) "function"))
+      (js-call handle :dispose))
+    (when (and el (= (value-type (get el :remove)) "function"))
+      (js-call el :remove)))
+
+  (defun runTests (ctx)
+    (let ((test-fn (get ctx :test))
+          (assert-true (get ctx :assertTrue))
+          (assert-eq (get ctx :assertEq)))
+
+      (funcall test-fn "ui/app CollabDrawerElx switches all 5 tabs and triggers actor, broadcast and PAT settings actions" (lambda ()
+        (let* ((el (make-container))
+               (broadcasts-created (js-array))
+               (registered (js-array))
+               (handle (mount
+                         (lambda ()
+                           (CollabDrawerElx
+                             (js-object
+                               :status (js-object :connected t :teamId "team-oss" :actor (js-object :display_name "Node-1" :state "idle"))
+                               :actors (js-array (js-object :actor_id "a1" :display_name "Rust Node" :kind "agent" :state "working" :capabilities (js-array "rust" "eliscript")))
+                               :broadcasts (js-array (js-object :broadcast_id "b1" :title "Review PR" :summary "Audit UI" :state "open" :from_actor "Node-1"))
+                               :onRegisterActor (lambda (req) (js-call registered :push req))
+                               :onCreateBroadcast (lambda (req) (js-call broadcasts-created :push req)))))
+                         el)))
+          (let ((drawer (js-call el :querySelector "[data-testid=\"collab-drawer\"]")))
+            (funcall assert-true (not (nullish? drawer)) "CollabDrawerElx mounted")
+            (js-call (js-call el :querySelector "[data-testid=\"collab-register-actor-btn\"]") :click)
+            (funcall assert-eq (js-length registered) 1 "actor registration invoked")
+
+            (js-call (js-call el :querySelector "[data-testid=\"collab-tab-broadcasts\"]") :click)
+            (let ((b-title (js-call el :querySelector "[data-testid=\"collab-broadcast-title\"]")))
+              (put b-title :value "Audit UI")
+              (js-call b-title :dispatchEvent (new globalThis/Event "input" (js-object :bubbles t)))
+              (js-call (js-call el :querySelector "[data-testid=\"collab-broadcast-submit\"]") :click)
+              (funcall assert-eq (js-length broadcasts-created) 1 "broadcast created"))
+
+            (js-call (js-call el :querySelector "[data-testid=\"collab-tab-settings\"]") :click)
+            (funcall assert-eq (js-call (get drawer :innerHTML) :includes "hacos_pat_") t "Hacos PAT placeholder present")
+            (funcall assert-eq (js-call (get drawer :innerHTML) :includes "iap_") false "personal access token prefix is hacos_pat_"))
+          (cleanup handle el))))
+
+      (funcall test-fn "ui/app CollabMessageCardElx dispatches claim, accept, process, and ack actions" (lambda ()
+        (let* ((el (make-container))
+               (claims 0)
+               (accepts 0)
+               (procs 0)
+               (acks 0)
+               (handle (mount
+                         (lambda ()
+                           (let ((box (js-call globalThis/document :createElement "div")))
+                             (js-call box :appendChild
+                               (CollabMessageCardElx
+                                 (js-object :available t :envelope (js-object :ref "ref-b" :kind "broadcast" :state "open" :actor "A" :title "Task 1")
+                                            :onClaim (lambda () (setq claims (+ claims 1))))))
+                             (js-call box :appendChild
+                               (CollabMessageCardElx
+                                 (js-object :available t :envelope (js-object :ref "ref-h" :kind "handoff" :state "open" :actor "A" :title "Handoff 1")
+                                            :onAccept (lambda () (setq accepts (+ accepts 1))))))
+                             (js-call box :appendChild
+                               (CollabMessageCardElx
+                                 (js-object :available t :envelope (js-object :ref "ref-p" :kind "process_share" :state "working" :actor "A" :title "Proc 1")
+                                            :onOpenProcess (lambda () (setq procs (+ procs 1))))))
+                             (js-call box :appendChild
+                               (CollabMessageCardElx
+                                 (js-object :available t :envelope (js-object :ref "ref-r" :kind "request" :state "pending" :actor "A" :title "Req 1")
+                                            :onAck (lambda () (setq acks (+ acks 1))))))
+                             box))
+                         el)))
+          (js-call (js-call el :querySelector "[data-testid=\"collab-card-claim-ref-b\"]") :click)
+          (js-call (js-call el :querySelector "[data-testid=\"collab-card-accept-ref-h\"]") :click)
+          (js-call (js-call el :querySelector "[data-testid=\"collab-card-process-ref-p\"]") :click)
+          (js-call (js-call el :querySelector "[data-testid=\"collab-card-ack-ref-r\"]") :click)
+          (funcall assert-eq claims 1 "claim invoked")
+          (funcall assert-eq accepts 1 "accept handoff invoked")
+          (funcall assert-eq procs 1 "open process invoked")
+          (funcall assert-eq acks 1 "ack request invoked")
+          (cleanup handle el))))))
+
+  (export runTests))

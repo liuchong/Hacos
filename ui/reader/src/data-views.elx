@@ -1,0 +1,157 @@
+(module hacos.reader.data_views
+  (import "elide/core" signal)
+  (import "elide/dom" For Show)
+
+  (defun parse-json-safe (raw)
+    (if (= (value-type raw) "string")
+      (try
+        (js-object :ok t :value (JSON/parse raw))
+        (catch err (js-object :ok false :error (str err))))
+      (js-object :ok t :value raw)))
+
+  (defun JsonNode (props)
+    (let* ((open-pair (signal (or (get props :defaultOpen) t)))
+           (open (aref open-pair 0))
+           (set-open (aref open-pair 1))
+           (val (lambda () (get props :value)))
+           (is-container (lambda ()
+                           (let ((v (funcall val)))
+                             (and (not (nullish? v)) (= (value-type v) "object")))))
+           (entries (lambda ()
+                      (let ((v (funcall val)))
+                        (if (not (and (not (nullish? v)) (= (value-type v) "object")))
+                          (js-array)
+                          (js-call (Object/keys v) :map (lambda (k) (js-object :key k :value (aref v k)))))))))
+      <div class="hacos-json-node" data-key={(str (or (get props :name) "root"))}>
+        <div class="hacos-json-row">
+          <Show when={(funcall is-container)}>
+            <button
+              type="button"
+              class="hacos-json-toggle"
+              onClick={(lambda (_ev) (funcall set-open (not (funcall open))))}
+            >{(if (funcall open) "▾" "▸")}</button>
+          </Show>
+          <Show when={(not (nullish? (get props :name)))}>
+            <span class="hacos-json-key">{(str (get props :name) ": ")}</span>
+          </Show>
+          <Show
+            when={(not (funcall is-container))}
+            fallback={<span class="hacos-json-type">{(if (Array/isArray (funcall val)) (str "[" (js-length (funcall val)) "]") (str "{" (js-length (funcall entries)) "}"))}</span>}
+          >
+            <span class="hacos-json-val">{(JSON/stringify (funcall val))}</span>
+          </Show>
+        </div>
+        <Show when={(and (funcall is-container) (funcall open))}>
+          <div class="hacos-json-children">
+            <For each={entries}>
+              {(lambda (entry _i)
+                <JsonNode name={(get (funcall entry) :key)} value={(get (funcall entry) :value)} defaultOpen={false} />)}
+            </For>
+          </div>
+        </Show>
+      </div>))
+
+  (defun JsonTreeView (props)
+    (let ((parsed (lambda () (parse-json-safe (or (get props :data) (get props :content) "{}")))))
+      <div data-component="json-tree" class={(str "hacos-json-tree " (or (get props :class) ""))}>
+        <Show
+          when={(get (funcall parsed) :ok)}
+          fallback={<div class="hacos-error-banner">{(get (funcall parsed) :error)}</div>}
+        >
+          <JsonNode name="root" value={(get (funcall parsed) :value)} defaultOpen={t} />
+        </Show>
+      </div>))
+
+  (defun parse-csv-rows (text delim)
+    (let* ((sep (or delim ","))
+           (lines (js-call (js-call (str (or text "")) :split "\n") :filter (lambda (l) (> (js-length (js-call l :trim)) 0)))))
+      (js-call lines :map (lambda (line)
+        (js-call (js-call line :split sep) :map (lambda (cell) (js-call cell :trim)))))))
+
+  (defun CsvTableView (props)
+    (let* ((filter-pair (signal ""))
+           (query (aref filter-pair 0))
+           (set-query (aref filter-pair 1))
+           (rows (lambda () (parse-csv-rows (get props :content) (or (get props :delimiter) ","))))
+           (header (lambda () (or (aref (funcall rows) 0) (js-array))))
+           (body (lambda ()
+                   (let ((q (js-call (funcall query) :toLowerCase))
+                         (tail (js-call (funcall rows) :slice 1)))
+                     (if (= (js-length q) 0)
+                       tail
+                       (js-call tail :filter (lambda (r)
+                         (>= (js-call (js-call (js-call r :join " ") :toLowerCase) :indexOf q) 0))))))))
+      <div data-component="csv-table" class={(str "hacos-csv-view " (or (get props :class) ""))}>
+        <div class="hacos-csv-toolbar">
+          <input
+            type="text"
+            placeholder="过滤表格行..."
+            value={(funcall query)}
+            onInput={(lambda (ev) (funcall set-query (get (get ev :target) :value)))}
+            class="hacos-input hacos-input-sm"
+          />
+          <span class="text-xs opacity-70">{(str (js-length (funcall body)) " 行")}</span>
+        </div>
+        <div class="hacos-table-scroll">
+          <table class="hacos-csv-table">
+            <thead>
+              <tr>
+                <For each={header}>
+                  {(lambda (col _i) <th>{(funcall col)}</th>)}
+                </For>
+              </tr>
+            </thead>
+            <tbody>
+              <For each={body}>
+                {(lambda (r _ri)
+                  <tr>
+                    <For each={(lambda () (funcall r))}>
+                      {(lambda (cell _ci) <td>{(funcall cell)}</td>)}
+                    </For>
+                  </tr>)}
+              </For>
+            </tbody>
+          </table>
+        </div>
+      </div>))
+
+  (defun MediaViewer (props)
+    (let* ((zoom-pair (signal false))
+           (zoomed (aref zoom-pair 0))
+           (set-zoomed (aref zoom-pair 1))
+           (kind (lambda () (or (get props :kind) "image")))
+           (src (lambda () (or (get props :src) ""))))
+      <div data-component="media-viewer" data-media-kind={(funcall kind)} class={(str "hacos-media-viewer " (or (get props :class) ""))}>
+        <div class="hacos-media-header">
+          <span>{(or (get props :title) (funcall kind))}</span>
+          <Show when={(= (funcall kind) "image")}>
+            <button
+              type="button"
+              class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+              onClick={(lambda (_ev) (funcall set-zoomed (not (funcall zoomed))))}
+            >{(if (funcall zoomed) "适应窗口" "原始尺寸")}</button>
+          </Show>
+        </div>
+        <Show when={(= (funcall kind) "image")}>
+          <img
+            src={(funcall src)}
+            alt={(or (get props :title) "image preview")}
+            class={(if (funcall zoomed) "hacos-media-img hacos-media-zoomed" "hacos-media-img")}
+          />
+        </Show>
+        <Show when={(= (funcall kind) "audio")}>
+          <div class="hacos-audio-box">
+            <audio controls={t} src={(funcall src)} class="w-full" />
+            <div class="hacos-audio-wave" aria-hidden="true">
+              <span class="hacos-wave-bar" /><span class="hacos-wave-bar" /><span class="hacos-wave-bar" /><span class="hacos-wave-bar" /><span class="hacos-wave-bar" />
+            </div>
+          </div>
+        </Show>
+        <Show when={(= (funcall kind) "video")}>
+          <video controls={t} src={(funcall src)} class="hacos-media-video" />
+        </Show>
+      </div>))
+
+  (export
+    parse-csv-rows
+    JsonTreeView CsvTableView MediaViewer))

@@ -1,0 +1,25 @@
+(module hacos.app.tips
+  (import "elide/dom" Show)
+  (import "../../../kit/src/icons.elx" Icon)
+
+  (defun TipsBanner (props)
+    (let* ((store (get props :store))
+           (tips (lambda () (or (and store (funcall (get store :tips))) (js-array))))
+           (first-tip (lambda () (aref (funcall tips) 0))))
+      <Show when={(and (funcall first-tip) (not (= (aref (funcall (get store :settings)) "general.showTipsBanner") false)))}>
+        <div data-component="tips-banner" class="hacos-tips-banner">
+          <div class="flex items-center gap-2">
+            <Icon name="sparkle" size={14} />
+            <span class="font-medium text-xs">{(get (funcall first-tip) :title)}</span>
+            <span class="text-xs opacity-80">{(get (funcall first-tip) :body)}</span>
+          </div>
+          <button
+            type="button"
+            aria-label="关闭提示"
+            class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+            onClick={(lambda (_ev) (js-call store :dismissTip (get (funcall first-tip) :id)))}
+          >×</button>
+        </div>
+      </Show>))
+
+  (export TipsBanner))

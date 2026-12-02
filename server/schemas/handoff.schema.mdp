@@ -1,0 +1,24 @@
+# Sections
+
+| name | kind | required | additional |
+| --- | --- | --- | --- |
+| Handoff | object | true | false |
+
+# Handoff
+
+| name | type | required | enum | max_len |
+| --- | --- | --- | --- | --- |
+| mdp | string | true | 1.1 | 16 |
+| handoff_id | string | true | | 128 |
+| team_id | string | true | | 128 |
+| from_actor | string | true | | 128 |
+| to_actor | string | false | | 128 |
+| title | string | true | | 200 |
+| summary | string | true | | 4000 |
+| visibility | string | true | private, participants, team, public | 32 |
+| state | string | true | open, accepted, cancelled | 32 |
+| repo_hint | string | false | | 256 |
+| branch_hint | string | false | | 256 |
+| patch_artifact_id | string | false | | 128 |
+| process_id | string | false | | 128 |
+| created_at | string | true | | 64 |

@@ -1,0 +1,68 @@
+(module hacos.vscode.tests
+  (import "../src/extension.eli" TERMINAL_NAME format-active-file-ref activate deactivate)
+
+  (defun runTests (ctx)
+    (let ((test-fn (get ctx :test))
+          (assert-true (get ctx :assertTrue))
+          (assert-eq (get ctx :assertEq)))
+
+      (funcall test-fn "sdks/vscode registers hacos.* commands, opens hacos terminal and formats @file#line selections" (async ()
+        (let* ((handlers (new globalThis/Map))
+               (terminals (js-array))
+               (sent-text (js-array))
+               (shown-count 0)
+               (active-editor (js-object
+                                :document (js-object :uri "file:///repo/ui/app/src/main.elx")
+                                :selection (js-object
+                                             :isEmpty false
+                                             :start (js-object :line 9)
+                                             :end (js-object :line 14))))
+               (win-obj (js-object
+                          :terminals terminals
+                          :activeTerminal nil
+                          :activeTextEditor active-editor))
+               (mock-api (js-object
+                           :ViewColumn (js-object :Beside 2)
+                           :Uri (js-object :file (lambda (p) p))
+                           :commands (js-object
+                                       :registerCommand (lambda (id fn)
+                                                          (js-call handlers :set id fn)
+                                                          (js-object :dispose (lambda () nil))))
+                           :workspace (js-object
+                                        :getWorkspaceFolder (lambda (_uri) (js-object :name "Hacos"))
+                                        :asRelativePath (lambda (_uri) "ui/app/src/main.elx"))
+                           :window win-obj))
+               (context (js-object
+                          :subscriptions (js-array)
+                          :asAbsolutePath (lambda (rel) (str "/ext/" rel)))))
+          (put win-obj :createTerminal
+               (lambda (opts)
+                 (let ((term (js-object
+                               :name (get opts :name)
+                               :env (get opts :env)
+                               :show (lambda () (setq shown-count (+ shown-count 1)))
+                               :sendText (lambda (txt _nl) (js-call sent-text :push txt)))))
+                   (js-call terminals :push term)
+                   (put win-obj :activeTerminal term)
+                   term)))
+          (funcall assert-eq TERMINAL_NAME "hacos" "terminal name is hacos")
+          (funcall assert-eq (format-active-file-ref "src/lib.rs" (js-object :isEmpty t)) "@src/lib.rs" "plain ref")
+          (funcall assert-eq (format-active-file-ref "src/lib.rs" (js-object :isEmpty false :start (js-object :line 4) :end (js-object :line 4))) "@src/lib.rs#5" "single line ref")
+
+          (activate context mock-api)
+          (funcall assert-eq (js-length (get context :subscriptions)) 3 "registered 3 disposables")
+          (funcall assert-true (js-call handlers :has "hacos.openNewTerminal") "hacos.openNewTerminal registered")
+          (funcall assert-true (js-call handlers :has "hacos.openTerminal") "hacos.openTerminal registered")
+          (funcall assert-true (js-call handlers :has "hacos.addFilepathToTerminal") "hacos.addFilepathToTerminal registered")
+
+          (await (funcall (js-call handlers :get "hacos.openTerminal")))
+          (funcall assert-eq (js-length terminals) 1 "created terminal")
+          (funcall assert-eq (get (get (aref terminals 0) :env) :HACOS_CALLER) "vscode" "HACOS_CALLER=vscode")
+          (funcall assert-eq (aref sent-text 0) "hacos" "launched hacos CLI")
+
+          (await (funcall (js-call handlers :get "hacos.addFilepathToTerminal")))
+          (funcall assert-eq (aref sent-text 1) "@ui/app/src/main.elx#10-15" "inserted line-range file mention")
+          (funcall assert-true (> shown-count 0) "terminal shown")
+          (deactivate))))))
+
+  (export runTests))

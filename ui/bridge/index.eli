@@ -1,0 +1,33 @@
+(module hacos.bridge.index
+  (import "./generated/types.eli"
+    SCHEMA_DIGEST
+    validate-session-info validate-turn-request validate-permission-reply
+    validate-question-reply validate-workspace-info validate-file-preview-request
+    validate-pty-spawn-request validate-pty-session-info validate-mesh-rpc-request
+    validate-im-action-request validate-workspace-event)
+  (import "./generated/client.eli" CLIENT_SCHEMA_DIGEST ROUTES build-request-spec)
+  (import "./generated/events.eli" EVENT_SCHEMA_DIGEST EVENT_KINDS parse-workspace-event)
+  (import "./generated/brand.eli" BRAND_META DESKTOP_CHANNELS)
+  (import "./client.eli" make-bridge-error makeBridgeError create-transport createTransport create-hacos-client createHacosClient)
+  (import "./sse.eli" create-sse-parser createSseParser parse-sse-chunk parseSseChunk create-sse-client createSseClient)
+  (import "./ws.eli" create-ws-client createWsClient)
+  (import "./uds-ipc.eli" UDS_CHANNELS create-uds-bridge createUdsBridge)
+  (import "./history.eli" create-history createHistory)
+
+  (export
+    SCHEMA_DIGEST CLIENT_SCHEMA_DIGEST EVENT_SCHEMA_DIGEST
+    ROUTES EVENT_KINDS BRAND_META DESKTOP_CHANNELS UDS_CHANNELS
+    build-request-spec parse-workspace-event
+    validate-session-info validate-turn-request validate-permission-reply
+    validate-question-reply validate-workspace-info validate-file-preview-request
+    validate-pty-spawn-request validate-pty-session-info validate-mesh-rpc-request
+    validate-im-action-request validate-workspace-event
+    make-bridge-error makeBridgeError
+    create-transport createTransport
+    create-hacos-client createHacosClient
+    create-sse-parser createSseParser
+    parse-sse-chunk parseSseChunk
+    create-sse-client createSseClient
+    create-ws-client createWsClient
+    create-uds-bridge createUdsBridge
+    create-history createHistory))

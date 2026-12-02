@@ -1,0 +1,47 @@
+[package]
+name = "api-gateway"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+agent-engine = { path = "../../runtime/agent-engine" }
+agent-protocol = { path = "../../runtime/agent-protocol" }
+domain-proto = { path = "../../core/domain-proto" }
+federation-hub = { path = "../../fabric/federation-hub" }
+job-queue = { path = "../job-queue" }
+kb-gateway = { path = "../kb-gateway" }
+personal-vault = { path = "../personal-vault" }
+shared-rooms = { path = "../../fabric/shared-rooms" }
+state-store = { path = "../state-store" }
+async-stream = "0.3"
+axum.workspace = true
+hex.workspace = true
+hmac = "0.12"
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+zeroize = "1"
+
+[dev-dependencies]
+async-trait.workspace = true
+futures-util.workspace = true
+http-body-util.workspace = true
+llm-gateway = { path = "../../runtime/llm-gateway" }
+mcp-host = { path = "../../runtime/mcp-host" }
+memory-store = { path = "../../runtime/memory-store" }
+skill-engine = { path = "../../runtime/skill-engine" }
+tempfile = "3"
+tool-runtime = { path = "../../runtime/tool-runtime" }
+tower.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true

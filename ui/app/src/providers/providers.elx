@@ -1,0 +1,27 @@
+(module hacos.app.providers
+  (import "elide/dom" For)
+
+  (defun ProvidersView (props)
+    (let* ((store (get props :store))
+           (providers (lambda () (or (and store (funcall (get store :providers))) (js-array)))))
+      <div data-component="providers-view" class="hacos-subpage">
+        <h2 class="text-sm font-semibold mb-3">模型提供方与引擎</h2>
+        <div class="flex flex-col gap-2">
+          <For each={providers} key={(lambda (p _i) (get p :id))}>
+            {(lambda (p _i)
+              <div data-provider-id={(get (funcall p) :id)} class="hacos-card">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-semibold">{(get (funcall p) :name)}</span>
+                  <span class={(if (get (funcall p) :connected) "hacos-badge hacos-badge-success" "hacos-badge hacos-badge-default")}>
+                    {(if (get (funcall p) :connected) "已就绪" "未配置")}
+                  </span>
+                </div>
+                <div class="text-xs font-mono opacity-75 mt-1">
+                  {(js-call (or (get (funcall p) :models) (js-array)) :join ", ")}
+                </div>
+              </div>)}
+          </For>
+        </div>
+      </div>))
+
+  (export ProvidersView))

@@ -1,0 +1,30 @@
+name: Bug report
+description: Report a problem in Hacos
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe what you expected and what the app did.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: Hacos build or commit
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and processor
+      placeholder: macOS 26, Apple silicon
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Screenshots or diagnostics
+      description: Remove credentials and private project details before attaching evidence.

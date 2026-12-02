@@ -1,0 +1,100 @@
+(module hacos.app.mesh.node_inspector
+  (import "elide/core" signal)
+  (import "elide/dom" Show)
+
+  (defun kind-label (kind)
+    (cond
+      ((= kind "im_source") "IM 通道来源")
+      ((= kind "internal_session") "内部 AI 会话")
+      ((= kind "child_session") "子任务会话")
+      ((= kind "external_agent") "外部 AI 实例")
+      ((= kind "subscription_group") "订阅规则组")
+      ((= kind "remote_node") "远程协作节点")
+      (t kind)))
+
+  (defun jump-target-for-node (node)
+    (let* ((kind (get node :kind))
+           (nid (or (get node :nodeId) ""))
+           (meta (or (get node :metadata) (js-object))))
+      (cond
+        ((= kind "im_source")
+          (let ((ch (or (get meta :channel) "lark"))
+                (cid (or (get meta :chatId) (get meta :openId) nid)))
+            (str "/im/" ch "/" (globalThis/encodeURIComponent cid))))
+        ((or (= kind "internal_session") (= kind "child_session"))
+          (let ((sid (or (get meta :sessionId) nid)))
+            (str "/sessions/" (globalThis/encodeURIComponent sid))))
+        (t nil))))
+
+  (defun NodeInspector (props)
+    (let* ((note-pair (signal ""))
+           (note (js-nth 0 note-pair))
+           (set-note (js-nth 1 note-pair))
+           (msg-pair (signal ""))
+           (msg (js-nth 0 msg-pair))
+           (set-msg (js-nth 1 msg-pair))
+           (node (lambda () (get props :node))))
+      <Show when={(not (nullish? (funcall node)))}>
+        <aside class="w-80 shrink-0 border-l border-v2-border-border-muted bg-v2-background-bg-base p-4 flex flex-col gap-3 text-xs overflow-y-auto" data-testid="mesh-node-inspector">
+          <div class="flex items-start justify-between gap-2 border-b border-v2-border-border-muted pb-3">
+            <div class="flex flex-col gap-1 min-w-0">
+              <span class="text-[11px] text-v2-text-text-faint">{(kind-label (get (funcall node) :kind))}</span>
+              <h3 class="text-sm font-semibold truncate">{(or (get (funcall node) :label) (get (funcall node) :nodeId))}</h3>
+              <code class="text-[10px] text-v2-text-text-faint truncate">{(get (funcall node) :nodeId)}</code>
+            </div>
+            <button
+              type="button"
+              data-testid="mesh-inspector-close"
+              class="rounded px-1.5 py-0.5 text-v2-text-text-faint hover:bg-v2-overlay-simple-overlay-hover"
+              onClick={(lambda (_ev) (funcall (get props :onClose)))}
+            >×</button>
+          </div>
+
+          <div class="flex items-center justify-between rounded-lg border border-v2-border-border-muted px-3 py-2">
+            <span class="text-v2-text-text-faint">运行状态</span>
+            <span class="font-medium">{(or (get (funcall node) :state) "unknown")}</span>
+          </div>
+
+          <Show when={(not (nullish? (jump-target-for-node (funcall node))))}>
+            <button
+              type="button"
+              data-testid="mesh-node-jump-btn"
+              class="hacos-btn hacos-btn-primary hacos-btn-sm"
+              onClick={(lambda (_ev)
+                          (let ((target (jump-target-for-node (funcall node))))
+                            (when (and target (= (value-type (get props :onNavigate)) "function"))
+                              (funcall (get props :onNavigate) target))))}
+            >跳转至原会话</button>
+          </Show>
+
+          <div class="flex flex-col gap-2 border-t border-v2-border-border-muted pt-3">
+            <span class="font-medium">原地更新持久规则 / 备注</span>
+            <textarea
+              rows="4"
+              placeholder="输入该节点的持久规则 Markdown 或行为提示..."
+              data-testid="mesh-node-rule-input"
+              class="hacos-textarea w-full font-mono text-[11px]"
+              value={(funcall note)}
+              onInput={(lambda (ev) (funcall set-note (get (get ev :target) :value)))}
+            />
+            <button
+              type="button"
+              data-testid="mesh-node-save-config"
+              class="hacos-btn hacos-btn-secondary hacos-btn-sm"
+              onClick={(lambda (_ev)
+                          (when (= (value-type (get props :onUpdateNodeConfig)) "function")
+                            (funcall (get props :onUpdateNodeConfig) (funcall node) (funcall note)))
+                          (funcall set-msg "已提交配置更新"))}
+            >保存节点配置</button>
+            <Show when={(> (js-length (funcall msg)) 0)}>
+              <span class="text-xs text-v2-text-text-accent">{(funcall msg)}</span>
+            </Show>
+          </div>
+
+          <pre class="rounded-lg border border-v2-border-border-muted bg-v2-background-bg-layer-01/60 p-2.5 text-[10px] overflow-x-auto">
+            {(JSON/stringify (or (get (funcall node) :metadata) (js-object)) nil 2)}
+          </pre>
+        </aside>
+      </Show>))
+
+  (export NodeInspector jump-target-for-node kind-label))

@@ -1,0 +1,35 @@
+(module hacos.theme.tests.theme
+  (import "../index.eli"
+    resolve-scheme resolve-channel-palette apply-theme create-theme-controller)
+
+  (defun run-tests (t-ctx)
+    (let ((test (get t-ctx :test))
+          (assert-true (get t-ctx :assertTrue))
+          (assert-eq (get t-ctx :assertEq)))
+
+      (funcall test "ui/theme resolves channel palettes and applies theme attrs" (lambda ()
+        (let* ((stable (resolve-channel-palette "stable"))
+               (nightly (resolve-channel-palette "nightly"))
+               (root (js-call globalThis/document :createElement "html"))
+               (applied (apply-theme (js-object :scheme "dark" :channel "nightly" :root root))))
+          (funcall assert-eq (get stable :accent) "#0234C0" "stable accent matches brand.toml")
+          (funcall assert-eq (get nightly :accent) "#DF7134" "nightly accent matches brand.toml")
+          (funcall assert-eq (get applied :scheme) "dark" "explicit dark scheme")
+          (funcall assert-eq (js-call root :getAttribute "data-theme") "dark" "data-theme set")
+          (funcall assert-eq (js-call root :getAttribute "data-channel") "nightly" "data-channel set")
+          (funcall assert-true (js-call (get root :classList) :contains "dark") "dark class toggled"))))
+
+      (funcall test "ui/theme controller updates mode and channel reactively" (lambda ()
+        (let* ((root (js-call globalThis/document :createElement "html"))
+               (ctrl (create-theme-controller (js-object :scheme "light" :channel "beta" :root root :watchSystem false))))
+          (funcall assert-eq (js-call root :getAttribute "data-theme") "light" "initial light")
+          (funcall assert-eq (js-call root :getAttribute "data-channel") "beta" "initial beta")
+          (js-call ctrl :setMode "dark")
+          (js-call ctrl :setChannel "stable")
+          (funcall assert-eq (funcall (get ctrl :resolvedScheme)) "dark" "resolved scheme dark")
+          (funcall assert-eq (js-call root :getAttribute "data-theme") "dark" "updated dark attr")
+          (funcall assert-eq (js-call root :getAttribute "data-channel") "stable" "updated stable attr")
+          (funcall assert-eq (resolve-scheme "light") "light" "resolve-scheme helper"))))))
+
+  (defconst runTests run-tests)
+  (export run-tests runTests))

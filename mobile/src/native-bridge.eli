@@ -1,0 +1,144 @@
+(module hacos.mobile.native_bridge
+  (import "node:crypto" createDecipheriv createPrivateKey createPublicKey diffieHellman hkdfSync)
+
+  (defconst PREF_PREFIX "hacos_vault:")
+  (defconst HKDF_INFO (Buffer/from "hacos-push-v1" "utf8"))
+
+  ;; Decrypts a PushCrypto v1 sealed envelope using the device PKCS8 X25519 private key.
+  (defun decrypt-sealed-push-envelope (envelope recipient-priv-b64url)
+    (let* ((recipient-priv (createPrivateKey (js-object
+                                               :key (Buffer/from recipient-priv-b64url "base64url")
+                                               :format "der"
+                                               :type "pkcs8")))
+           (ephemeral-pub (createPublicKey (js-object
+                                             :key (Buffer/from (get envelope :ephemeralPublicKey) "base64url")
+                                             :format "der"
+                                             :type "spki")))
+           (shared (diffieHellman (js-object :privateKey recipient-priv :publicKey ephemeral-pub)))
+           (nonce (Buffer/from (get envelope :nonce) "base64url"))
+           (aes-key (Buffer/from (hkdfSync "sha256" shared nonce HKDF_INFO 32)))
+           (decipher (createDecipheriv "aes-256-gcm" aes-key nonce)))
+      (js-call decipher :setAAD (Buffer/from (str (get envelope :notificationId)) "utf8"))
+      (js-call decipher :setAuthTag (Buffer/from (get envelope :tag) "base64url"))
+      (let ((plaintext (Buffer/concat (js-array
+                                        (js-call decipher :update (Buffer/from (get envelope :ciphertext) "base64url"))
+                                        (js-call decipher :final)))))
+        (JSON/parse (js-call plaintext :toString "utf8")))))
+
+  (defun parse-hacos-deep-link (raw-url)
+    (let ((s (js-call (str (or raw-url "")) :trim)))
+      (if (not (js-call s :startsWith "hacos://"))
+        (js-object :kind "invalid" :route "/" :params (js-object))
+        (let* ((rest (js-call s :slice (js-length "hacos://")))
+               (q-idx (js-call rest :indexOf "?"))
+               (path-part (if (>= q-idx 0) (js-call rest :slice 0 q-idx) rest))
+               (query-str (if (>= q-idx 0) (js-call rest :slice (+ q-idx 1)) ""))
+               (segs (js-call (js-call path-part :split "/") :filter (lambda (x) (> (js-length x) 0))))
+               (head (or (aref segs 0) ""))
+               (search (if (> (js-length query-str) 0) (str "?" query-str) "")))
+          (cond
+            ((= head "session")
+              (let ((sid (or (aref segs 1) "")))
+                (js-object :kind "session" :route (str "/sessions/" sid search) :params (js-object :id sid))))
+            ((= head "im")
+              (let ((ch (or (aref segs 1) "lark"))
+                    (cid (or (aref segs 2) "")))
+                (js-object :kind "im" :route (str "/im/" ch "/" cid search) :params (js-object :channel ch :conversationId cid))))
+            ((= head "rooms")
+              (let ((rid (or (aref segs 1) "")))
+                (js-object :kind "rooms" :route (if (> (js-length rid) 0) (str "/rooms/" rid search) (str "/rooms" search)) :params (js-object :id rid))))
+            ((= head "pair")
+              (js-object :kind "pair" :route (str "/pair" search) :params (js-object :query query-str)))
+            (t
+              (js-object :kind "unknown" :route (str "/" path-part search) :params (js-object))))))))
+
+  (defun create-capacitor-mobile-bridge (plugins)
+    (let ((p (or plugins (js-object)))
+          (memory-fallback (new globalThis/Map)))
+      (js-object
+        :host "capacitor"
+        :scanQrCode (async () undefined)
+        :readSecret (async (key)
+                      (if (get p :preferences)
+                        (let ((res (await (js-call (get p :preferences) :get (js-object :key (str PREF_PREFIX key))))))
+                          (if (nullish? (get res :value)) undefined (get res :value)))
+                        (js-call memory-fallback :get key)))
+        :writeSecret (async (key val)
+                       (if (get p :preferences)
+                         (await (js-call (get p :preferences) :set (js-object :key (str PREF_PREFIX key) :value val)))
+                         (js-call memory-fallback :set key val)))
+        :deleteSecret (async (key)
+                        (if (get p :preferences)
+                          (await (js-call (get p :preferences) :remove (js-object :key (str PREF_PREFIX key))))
+                          (js-call memory-fallback :delete key)))
+        :registerPush (async ()
+                        (let ((push-mod (get p :pushNotifications)))
+                          (when push-mod
+                            (let ((perm (await (js-call push-mod :requestPermissions))))
+                              (when (= (get perm :receive) "granted")
+                                (let* ((plat (get p :platformName))
+                                       (channel (if (= plat "ios") "apns" (if (= plat "android") "fcm" "web_push"))))
+                                  (new globalThis/Promise
+                                    (lambda (resolve)
+                                      (let ((settled false))
+                                        (let ((timer (globalThis/setTimeout
+                                                       (lambda ()
+                                                         (unless settled
+                                                           (setq settled t)
+                                                           (funcall resolve undefined)))
+                                                       8000)))
+                                          (js-call push-mod :addListener "registration"
+                                            (lambda (ev)
+                                              (when (and (not settled) (get ev :value))
+                                                (setq settled t)
+                                                (globalThis/clearTimeout timer)
+                                                (funcall resolve (js-object :channel channel :token (get ev :value))))))
+                                          (js-call push-mod :register)))))))))))
+        :haptic (async (kind)
+                  (let ((hap (get p :haptics)))
+                    (when hap
+                      (cond
+                        ((= kind "light") (await (js-call hap :impact (js-object :style "LIGHT"))))
+                        ((= kind "medium") (await (js-call hap :impact (js-object :style "MEDIUM"))))
+                        ((= kind "success") (await (js-call hap :notification (js-object :type "SUCCESS"))))
+                        (t (await (js-call hap :notification (js-object :type "WARNING"))))))))
+        :onDeepLink (lambda (handler)
+                      (let ((app-mod (get p :app)))
+                        (if (not app-mod)
+                          (lambda () undefined)
+                          (let ((handle nil))
+                            (js-call (js-call app-mod :addListener "appUrlOpen"
+                                       (lambda (ev) (when (get ev :url) (funcall handler (get ev :url)))))
+                              :then (lambda (h) (setq handle h)))
+                            (lambda () (when handle (js-call handle :remove)))))))
+        :onSharedPayload (lambda (_handler) (lambda () undefined))
+        :onAppResume (lambda (handler)
+                       (let ((app-mod (get p :app)))
+                         (if (not app-mod)
+                           (lambda () undefined)
+                           (let ((handle nil))
+                             (js-call (js-call app-mod :addListener "appStateChange"
+                                        (lambda (ev) (when (get ev :isActive) (funcall handler))))
+                               :then (lambda (h) (setq handle h)))
+                             (lambda () (when handle (js-call handle :remove)))))))
+        :onNetworkOnline (lambda (handler)
+                           (let ((net-mod (get p :network)))
+                             (if (not net-mod)
+                               (lambda () undefined)
+                               (let ((handle nil))
+                                 (js-call (js-call net-mod :addListener "networkStatusChange"
+                                            (lambda (ev) (when (get ev :connected) (funcall handler))))
+                                   :then (lambda (h) (setq handle h)))
+                                 (lambda () (when handle (js-call handle :remove))))))))))
+
+  (defun attach-capacitor-mobile-bridge (plugins)
+    (let ((bridge (create-capacitor-mobile-bridge plugins))
+          (g (js* "globalThis")))
+      (Reflect/set g "__HACOS_MOBILE_BRIDGE__" bridge)
+      bridge))
+
+  (export
+    decrypt-sealed-push-envelope
+    parse-hacos-deep-link
+    create-capacitor-mobile-bridge
+    attach-capacitor-mobile-bridge))

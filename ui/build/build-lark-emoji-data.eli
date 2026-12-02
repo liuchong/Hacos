@@ -1,0 +1,25 @@
+(module hacos.build.lark_emoji_data
+  (import "node:fs" mkdirSync readdirSync readFileSync writeFileSync)
+  (import "node:path" basename dirname join)
+  (import "./fs-walk.eli" find-repo-root)
+
+  (defun build-lark-emoji-data (repo-root)
+    (let* ((root (or repo-root (find-repo-root undefined)))
+           (svg-dir (join root "ui/kit/assets/lark-emoji"))
+           (out-path (join root "ui/kit/src/lark-emoji/svg-data.json"))
+           (files (js-call (js-call (readdirSync svg-dir) :filter (lambda (f) (js-call f :endsWith ".svg"))) :sort))
+           (out (js-object)))
+      (mkdirSync (dirname out-path) (js-object :recursive t))
+      (js-call files :forEach (lambda (fname)
+        (let* ((id (js-call (basename fname ".svg") :toLowerCase))
+               (raw (js-call (readFileSync (join svg-dir fname) "utf8") :trim))
+               (encoded (globalThis/encodeURIComponent raw)))
+          (put out id (str "data:image/svg+xml;utf8," encoded)))))
+      (writeFileSync out-path (str (JSON/stringify out nil 2) "\n") "utf8")
+      (js-object :count (js-length files) :outPath out-path)))
+
+  (defun main (_args)
+    (let ((res (build-lark-emoji-data undefined)))
+      (console/log (str "OK generated " (get res :count) " Lark SVG data URLs -> " (get res :outPath)))))
+
+  (export build-lark-emoji-data main))

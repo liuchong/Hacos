@@ -1,0 +1,90 @@
+{
+  "name": "hacos",
+  "displayName": "Hacos",
+  "description": "Hacos for VS Code",
+  "version": "0.0.1",
+  "publisher": "liuchong",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/liuchong/Hacos"
+  },
+  "license": "1PL-1.0",
+  "icon": "images/icon.png",
+  "galleryBanner": {
+    "color": "#000000",
+    "theme": "dark"
+  },
+  "engines": {
+    "vscode": "^1.94.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [],
+  "main": "./dist/extension.mjs",
+  "contributes": {
+    "commands": [
+      {
+        "command": "hacos.openTerminal",
+        "title": "Open Hacos",
+        "icon": {
+          "light": "images/button-dark.svg",
+          "dark": "images/button-light.svg"
+        }
+      },
+      {
+        "command": "hacos.openNewTerminal",
+        "title": "Open Hacos in new tab",
+        "icon": {
+          "light": "images/button-dark.svg",
+          "dark": "images/button-light.svg"
+        }
+      },
+      {
+        "command": "hacos.addFilepathToTerminal",
+        "title": "Add Filepath to Terminal"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "hacos.openNewTerminal",
+          "group": "navigation"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "hacos.openTerminal",
+        "title": "Run Hacos",
+        "key": "cmd+escape",
+        "mac": "cmd+escape",
+        "win": "ctrl+escape",
+        "linux": "ctrl+escape"
+      },
+      {
+        "command": "hacos.openNewTerminal",
+        "title": "Run Hacos",
+        "key": "cmd+shift+escape",
+        "mac": "cmd+shift+escape",
+        "win": "ctrl+shift+escape",
+        "linux": "ctrl+shift+escape"
+      },
+      {
+        "command": "hacos.addFilepathToTerminal",
+        "title": "Hacos: Insert At-Mentioned",
+        "key": "cmd+alt+k",
+        "mac": "cmd+alt+k",
+        "win": "ctrl+alt+K",
+        "linux": "ctrl+alt+K"
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "bun run compile",
+    "compile": "bun ../../ui/run.mjs ../../ui/build/vscode.eli",
+    "package": "bun ../../ui/run.mjs ../../ui/build/vscode.eli --package",
+    "check": "bun ../../ui/run.mjs ../../ui/build/vscode.eli --check",
+    "test": "bun ../../ui/run.mjs ../../ui/build/test-runner.eli tests"
+  }
+}

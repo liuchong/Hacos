@@ -1,0 +1,31 @@
+# Sections
+
+| name | kind | required | additional |
+| --- | --- | --- | --- |
+| Process | object | true | false |
+| Process.steps | list | false | false |
+
+# Process
+
+| name | type | required | enum | max_len |
+| --- | --- | --- | --- | --- |
+| mdp | string | true | 1.1 | 16 |
+| process_id | string | true | | 128 |
+| team_id | string | true | | 128 |
+| owner_actor | string | true | | 128 |
+| title | string | true | | 200 |
+| summary | string | true | | 2000 |
+| visibility | string | true | private, participants, team, public | 32 |
+| state | string | true | idle, working, waiting_input, waiting_task, handed_off, done | 32 |
+| updated_at | string | true | | 64 |
+
+# Process.steps
+
+| name | type | required | enum | max_len |
+| --- | --- | --- | --- | --- |
+| step_id | string | true | | 128 |
+| seq | int | true | | |
+| title | string | true | | 200 |
+| detail | string | false | | 2000 |
+| status | string | true | pending, in_progress, done, blocked | 32 |
+| created_at | string | true | | 64 |

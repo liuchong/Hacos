@@ -1,0 +1,98 @@
+(module hacos.elide.tests.dom
+  (import "elide/core" signal create-root)
+  (import "elide/dom"
+    template set-prop set-class set-class-toggle set-style make-props
+    Show Switch Match For Portal ErrorBoundary mount insert)
+
+  (defun run-tests (t-ctx)
+    (let ((test (get t-ctx :test))
+          (assert-true (get t-ctx :assertTrue))
+          (assert-eq (get t-ctx :assertEq)))
+
+      (funcall test "elide/dom template clones HTML/SVG and updates props, classes, and styles" (lambda ()
+        (let* ((tpl (template "<div class=\"box\"><span data-role=\"txt\"></span></div>"))
+               (svg-tpl (template "<svg viewBox=\"0 0 10 10\"><circle r=\"4\"></circle></svg>" t))
+               (el (funcall tpl))
+               (svg (funcall svg-tpl)))
+          (set-class el "box" (js-object :active t :hidden false))
+          (set-class-toggle el "extra" t)
+          (set-style el (js-object :backgroundColor "rgb(1, 2, 3)" :paddingTop "4px"))
+          (set-prop el "data-id" "row-1")
+          (funcall assert-true (js-call (get el :classList) :contains "active") "class object active set")
+          (funcall assert-true (js-call (get el :classList) :contains "extra") "class toggle added")
+          (funcall assert-eq (js-call el :getAttribute "data-id") "row-1" "data-id set")
+          (funcall assert-eq (get (get el :style) :paddingTop) "4px" "style updated")
+          (funcall assert-eq (get svg :namespaceURI) "http://www.w3.org/2000/svg" "SVG namespace preserved"))))
+
+      (funcall test "elide/dom Show, Switch/Match, and For reactively update DOM" (lambda ()
+        (create-root (lambda ()
+          (let* ((vis-pair (signal t))
+                 (vis (aref vis-pair 0))
+                 (set-vis (aref vis-pair 1))
+                 (list-pair (signal (js-array "alpha" "beta")))
+                 (items (aref list-pair 0))
+                 (set-items (aref list-pair 1))
+                 (host (js-call globalThis/document :createElement "div")))
+            (insert host
+              (Show (js-object
+                      :when vis
+                      :fallback "hidden"
+                      :children (lambda () "visible"))))
+            (funcall assert-true (>= (js-call (get host :textContent) :indexOf "visible") 0) "Show renders truthy branch")
+            (funcall set-vis false)
+            (funcall assert-true (>= (js-call (get host :textContent) :indexOf "hidden") 0) "Show switches to fallback")
+
+            (let ((ul (js-call globalThis/document :createElement "ul")))
+              (insert ul
+                (For (js-object
+                       :each items
+                       :children (lambda (item-sig idx)
+                                   (let ((li (js-call globalThis/document :createElement "li")))
+                                     (put li :textContent (str (funcall idx) ":" (funcall item-sig)))
+                                     li)))))
+              (funcall assert-eq (get (js-call ul :querySelectorAll "li") :length) 2 "For renders 2 items")
+              (funcall set-items (js-array "alpha" "beta" "gamma"))
+              (funcall assert-eq (get (js-call ul :querySelectorAll "li") :length) 3 "For adds 3rd item"))
+
+            (let* ((mode-pair (signal "a"))
+                   (mode (aref mode-pair 0))
+                   (set-mode (aref mode-pair 1))
+                   (sw-host (js-call globalThis/document :createElement "div")))
+              (insert sw-host
+                (Switch (js-object
+                          :fallback "none"
+                          :children (js-array
+                                      (js-object :when (lambda () (= (funcall mode) "a")) :children "branch-a")
+                                      (js-object :when (lambda () (= (funcall mode) "b")) :children "branch-b")))))
+              (funcall assert-true (>= (js-call (get sw-host :textContent) :indexOf "branch-a") 0) "Switch renders branch-a")
+              (funcall set-mode "b")
+              (funcall assert-true (>= (js-call (get sw-host :textContent) :indexOf "branch-b") 0) "Switch updates to branch-b")))))))
+
+      (funcall test "elide/dom ErrorBoundary, Portal, and mount/dispose isolate lifecycle" (lambda ()
+        (let* ((root-el (js-call globalThis/document :createElement "div"))
+               (portal-target (js-call globalThis/document :createElement "div"))
+               (mounted (mount
+                          (lambda (props)
+                            (let ((wrap (js-call globalThis/document :createElement "div")))
+                              (insert wrap (lambda () (str "Label:" (get props :label))))
+                              (insert wrap
+                                (ErrorBoundary (js-object
+                                                 :fallback (lambda (err _reset) (str "Caught:" (get err :message)))
+                                                 :children (lambda () (throw (new globalThis/Error "boom"))))))
+                              (insert wrap
+                                (Portal (js-object
+                                          :mount portal-target
+                                          :children "portaled-text")))
+                              wrap))
+                          root-el
+                          (js-object :label "v1"))))
+          (funcall assert-true (>= (js-call (get root-el :textContent) :indexOf "Label:v1") 0) "mount renders initial prop")
+          (funcall assert-true (>= (js-call (get root-el :textContent) :indexOf "Caught:boom") 0) "ErrorBoundary catches throw")
+          (funcall assert-true (>= (js-call (get portal-target :textContent) :indexOf "portaled-text") 0) "Portal renders into target")
+          (js-call mounted :update (js-object :label "v2"))
+          (funcall assert-true (>= (js-call (get root-el :textContent) :indexOf "Label:v2") 0) "mount update refreshes reactive prop")
+          (js-call mounted :dispose)
+          (funcall assert-eq (get root-el :innerHTML) "" "dispose cleans root container"))))))
+
+  (defconst runTests run-tests)
+  (export run-tests runTests))

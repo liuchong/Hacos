@@ -1,0 +1,73 @@
+(module hacos.build.lint_elx
+  (import "node:fs" existsSync readFileSync)
+  (import "node:path" join relative)
+  (import "eliscript/compiler" :as eli-compiler)
+  (import "./fs-walk.eli" find-repo-root walk-files)
+
+  (defconst FORBIDDEN_PATTERNS
+    (js-array
+      (js-object :needle "window.alert(" :reason "Do not use blocking alert() dialogs in UI modules")))
+
+  (defun check-file (repo-root file-path elx-compiler)
+    (let* ((rel (relative repo-root file-path))
+           (src (readFileSync file-path "utf8"))
+           (errors (js-array))
+           (eli-source (if (js-call rel :endsWith ".elx")
+                         (if elx-compiler
+                           (try
+                             (get (js-call elx-compiler :compileElx src rel) :code)
+                             (catch err
+                               (js-call errors :push (str rel ": " (or (get err :message) (str err))))
+                               undefined))
+                           (do
+                             (js-call errors :push (str rel ": elide/compiler missing for .elx check"))
+                             undefined))
+                         src)))
+      (when eli-source
+        (try
+          (let ((diags (or (js-call eli-compiler :lint_string eli-source rel) (js-array))))
+            (js-call diags :forEach (lambda (d)
+              (when (= (get d :severity) "error")
+                (js-call errors :push (str rel ": " (or (get d :code) "ELI") " - " (get d :message)))))))
+          (catch err
+            (js-call errors :push (str rel ": " (or (get err :message) (str err)))))))
+      (when (not (= rel "ui/build/lint-elx.eli"))
+        (js-call FORBIDDEN_PATTERNS :forEach (lambda (rule)
+          (when (>= (js-call src :indexOf (get rule :needle)) 0)
+            (js-call errors :push (str rel ": " (get rule :reason)))))))
+      errors))
+
+  (defun run-lint (repo-root elx-compiler)
+    (let* ((root (or repo-root (find-repo-root undefined)))
+           (roots (js-array "ui" "mobile" "sdks/vscode"))
+           (targets (js-array))
+           (all-errors (js-array)))
+      (js-call roots :forEach (lambda (sub)
+        (let ((dir (join root sub)))
+          (when (existsSync dir)
+            (js-call (walk-files dir (js-array ".eli" ".elx")) :forEach (lambda (f)
+              (js-call targets :push f)))))))
+      (js-call targets :forEach (lambda (file)
+        (let ((errs (check-file root file elx-compiler)))
+          (js-call errs :forEach (lambda (e)
+            (js-call all-errors :push e))))))
+      (js-object
+        :ok (= (js-length all-errors) 0)
+        :checkedCount (js-length targets)
+        :errors all-errors)))
+
+  (defasync main (_args)
+    (let* ((root (find-repo-root undefined))
+           (elx-dist (join root "ui/elide/packages/compiler/dist/index.mjs"))
+           (dyn-import (js* "(p => import(p))"))
+           (elx-compiler (if (existsSync elx-dist)
+                           (await (funcall dyn-import elx-dist))
+                           undefined))
+           (res (run-lint root elx-compiler)))
+      (when (not (get res :ok))
+        (js-call (get res :errors) :forEach (lambda (err)
+          (console/error (str "FAIL lint-elx: " err))))
+        (process/exit 1))
+      (console/log (str "OK lint-elx: " (get res :checkedCount) " .eli/.elx files clean"))))
+
+  (export check-file run-lint main))

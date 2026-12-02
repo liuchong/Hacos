@@ -1,0 +1,64 @@
+(module hacos.app.tests.mesh
+  (import "elide/dom" mount)
+  (import "../src/main.elx" AppRoot create-workspace-store)
+  (import "../src/mesh/route.elx" MeshRoute)
+  (import "../src/mesh/topology-layout.eli" compute-topology-layout filter-topology-graph)
+
+  (defun make-container ()
+    (let ((el (js-call globalThis/document :createElement "div")))
+      (js-call (get globalThis/document :body) :appendChild el)
+      el))
+
+  (defun cleanup (handle el)
+    (when (and handle (= (value-type (get handle :dispose)) "function"))
+      (js-call handle :dispose))
+    (when (and el (= (value-type (get el :remove)) "function"))
+      (js-call el :remove)))
+
+  (defun runTests (ctx)
+    (let ((test-fn (get ctx :test))
+          (assert-true (get ctx :assertTrue))
+          (assert-eq (get ctx :assertEq)))
+
+      (funcall test-fn "ui/app MeshRoute renders topology canvas, node inspector, edge popover, rules history, and native AppRoot routes" (lambda ()
+        (let* ((el (make-container))
+               (navs (js-array))
+               (handle (mount
+                         (lambda ()
+                           (MeshRoute
+                             (js-object :onNavigate (lambda (p) (js-call navs :push p)))))
+                         el)))
+          (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"mesh-route-root\"]"))) "MeshRoute mounted")
+          (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"mesh-edge-edge-1\"]"))) "SVG edge rendered")
+
+          (js-call (js-call el :querySelector "[data-testid=\"mesh-node-im:lark:oc_hacos_dev\"]") :click)
+          (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"mesh-node-inspector\"]"))) "NodeInspector opened")
+          (js-call (js-call el :querySelector "[data-testid=\"mesh-node-jump-btn\"]") :click)
+          (funcall assert-eq (aref navs 0) "/im/lark/oc_hacos_dev" "jump-to-session navigated to /im/lark/...")
+
+          (js-call (js-call el :querySelector "[data-testid=\"mesh-edge-mid-edge-1\"]") :click)
+          (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"mesh-edge-popover\"]"))) "EdgeActionPopover opened")
+          (js-call (js-call el :querySelector "[data-testid=\"mesh-edge-toggle-btn\"]") :click)
+
+          (js-call (js-call el :querySelector "[data-testid=\"mesh-subtab-rules\"]") :click)
+          (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"subscriptions-rules-root\"]"))) "Rules tab rendered")
+          (js-call (js-call el :querySelector "[data-testid=\"rule-tpl-alert-triage\"]") :click)
+          (funcall assert-true (not (get (js-call el :querySelector "[data-testid=\"rule-undo-btn\"]") :disabled)) "undo enabled after template push")
+          (js-call (js-call el :querySelector "[data-testid=\"rule-undo-btn\"]") :click)
+          (funcall assert-true (not (get (js-call el :querySelector "[data-testid=\"rule-redo-btn\"]") :disabled)) "redo enabled after undo")
+          (cleanup handle el))))
+
+      (funcall test-fn "ui/app AppRoot natively mounts /im, /rooms, /mesh and CollabDrawer" (lambda ()
+        (let* ((el (make-container))
+               (store (create-workspace-store (js-object :initialRoute "/im")))
+               (handle (mount (lambda () (AppRoot (js-object :store store))) el)))
+          (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"im-chat-screen\"]"))) "/im renders ImChatScreenElx")
+          (js-call (get store :router) :navigate "/rooms")
+          (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"rooms-screen\"]"))) "/rooms renders RoomsScreenElx")
+          (js-call (get store :router) :navigate "/mesh")
+          (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"mesh-route-root\"]"))) "/mesh renders MeshRoute")
+          (js-call (js-call el :querySelector "[data-action=\"toggle-collab-drawer\"]") :click)
+          (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"collab-drawer\"]"))) "CollabDrawer toggles from shell titlebar")
+          (cleanup handle el))))))
+
+  (export runTests))

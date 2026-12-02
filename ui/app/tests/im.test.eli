@@ -1,0 +1,167 @@
+(module hacos.app.tests.im
+  (import "elide/dom" mount)
+  (import "../src/im/policy.eli"
+    SHARED_IM_CHANNEL_POLICY
+    evaluate-long-message-collapse
+    create-im-optimistic-queue
+    enqueue-optimistic-message
+    ack-optimistic-message
+    fail-optimistic-message
+    retry-optimistic-message
+    rollback-optimistic-message)
+  (import "../src/im/im-screen.elx" ImChatScreenElx)
+  (import "../src/im/inline-ai.elx" ImInlineAiCardElx)
+
+  (defun make-container ()
+    (let ((el (js-call globalThis/document :createElement "div")))
+      (js-call (get globalThis/document :body) :appendChild el)
+      el))
+
+  (defun cleanup (handle el)
+    (when (and handle (= (value-type (get handle :dispose)) "function"))
+      (js-call handle :dispose))
+    (when (and el (= (value-type (get el :remove)) "function"))
+      (js-call el :remove)))
+
+  (defun repeat-lines (count)
+    (let ((arr (js-array))
+          (i 0))
+      (while (< i count)
+        (js-call arr :push (str "Row line " (1+ i)))
+        (setq i (+ i 1)))
+      (js-call arr :join "\n")))
+
+  (defun runTests (ctx)
+    (let ((test-fn (get ctx :test))
+          (assert-true (get ctx :assertTrue))
+          (assert-eq (get ctx :assertEq)))
+
+      (funcall test-fn "ui/app IM policy enforces 12-line vs 8-line collapse thresholds and optimistic write queue lifecycle" (lambda ()
+        (let* ((ten-lines (repeat-lines 10))
+               (msg (js-object :channel "lark" :kind "text" :text ten-lines))
+               (normal-eval (evaluate-long-message-collapse msg (js-object :compact false)))
+               (thread-eval (evaluate-long-message-collapse msg (js-object :compact t))))
+          (funcall assert-eq (get normal-eval :collapsible) false "10 lines is not collapsed in normal timeline (max 12)")
+          (funcall assert-eq (get thread-eval :collapsible) t "10 lines IS collapsed in compact thread pane (max 8)"))
+
+        (let* ((q0 (create-im-optimistic-queue (js-array)))
+               (res1 (enqueue-optimistic-message q0 (js-object :clientId "c1" :conversationId "oc_1" :text "hello")))
+               (q1 (get res1 :queue))
+               (q2 (fail-optimistic-message q1 "c1" "network timeout"))
+               (q3 (retry-optimistic-message q2 "c1"))
+               (q4 (ack-optimistic-message q3 "c1" "om_srv_1"))
+               (res2 (enqueue-optimistic-message q4 (js-object :clientId "c2" :conversationId "oc_1" :text "drop me")))
+               (q5 (rollback-optimistic-message (get res2 :queue) "c2")))
+          (funcall assert-eq (get (aref q1 0) :status) "queued" "enqueued status")
+          (funcall assert-eq (get (aref q2 0) :status) "failed" "failed status")
+          (funcall assert-eq (get (aref q3 0) :attempts) 2 "retry increments attempt count")
+          (funcall assert-eq (get (aref q4 0) :status) "acked" "acked status")
+          (funcall assert-eq (get (aref q4 0) :messageId) "om_srv_1" "server message id recorded")
+          (funcall assert-eq (js-length q5) 1 "rollback removed aborted client entry"))))
+
+      (funcall test-fn "ui/app ImChatScreenElx renders Card 2.0, bigEmoji, media, audio transcript, reactions, thread unread sync & mute/pin" (lambda ()
+        (let* ((el (make-container))
+               (remote-sync-calls (js-array))
+               (reaction-calls (js-array))
+               (thread-reply-calls (js-array))
+               (convs (js-array
+                        (js-object :channel "lark" :conversationId "c_dev" :title "开发联调群" :unreadCount 5 :muted false :pinned false :lastPreview "hi")))
+               (msgs (js-object
+                       :c_dev (js-array
+                                (js-object :id "m_big" :channel "lark" :kind "text" :author "A" :text "[THUMBSUP][APPLAUSE]" :timeLabel "09:00")
+                                (js-object :id "m_card" :channel "lark" :kind "text" :author "Bot" :isBot t :timeLabel "09:01"
+                                           :text "请查看发布检查："
+                                           :card (js-object :title "发布审批" :body "**Rust Kernel** Ready" :actions (js-array (js-object :id "ok" :label "确认")))
+                                           :docCard (js-object :token "d1" :docType "docx" :title "设计说明" :safeUrl "https://example.invalid/d1" :displayUrl "example.invalid/d1" :canPreview t)
+                                           :media (js-object :kind "file" :name "artifact.tar.gz" :url "hacos://im-media/artifact.tar.gz" :sizeBytes 2048)
+                                           :audio (js-object :durationSec 15 :transcript "音频转写：构建已全绿。")
+                                           :reactions (js-array (js-object :code "THUMBSUP" :count 2 :reacted false)))
+                                (js-object :id "m_long" :channel "lark" :kind "text" :author "B" :text (repeat-lines 14) :timeLabel "09:02"))))
+               (handle (mount
+                         (lambda ()
+                           (ImChatScreenElx
+                             (js-object
+                               :initialConversations convs
+                               :initialMessagesByConversation msgs
+                               :initialThreadReplies (js-object :m_card (js-array (js-object :id "tr1" :channel "lark" :kind "text" :author "C" :text (repeat-lines 10))))
+                               :initialThreadUnread 3
+                               :onSyncRemoteRead (lambda (cid) (js-call remote-sync-calls :push cid))
+                               :onToggleReaction (lambda (mid code) (js-call reaction-calls :push (str mid ":" code)))
+                               :onSendThreadReply (lambda (rid txt) (js-call thread-reply-calls :push (str rid ":" txt))))))
+                         el)))
+          (let ((big-el (js-call el :querySelector "[data-testid=\"im-msg-m_big\"]"))
+                (long-el (js-call el :querySelector "[data-testid=\"im-msg-m_long\"]")))
+            (funcall assert-eq (js-call big-el :getAttribute "data-big-emoji") "true" "1-3 Lark emojis render frameless")
+            (funcall assert-eq (js-call long-el :getAttribute "data-collapsed") "true" "14-line message collapsed by default")
+            (js-call (js-call el :querySelector "[data-testid=\"im-collapse-toggle-m_long\"]") :click)
+            (funcall assert-eq (js-call long-el :getAttribute "data-collapsed") "false" "long message expands on click")
+            (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"im-card2-m_card\"]"))) "Card 2.0 rendered")
+            (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"im-doc-card-d1\"]"))) "Feishu Doc card rendered")
+            (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"im-media-m_card\"]"))) "hacos://im-media rendered")
+
+            (js-call (js-call el :querySelector "[data-testid=\"im-audio-toggle-transcript\"]") :click)
+            (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"im-audio-transcript\"]"))) "audio transcript expands")
+
+            (js-call (js-call el :querySelector "[data-testid=\"im-reaction-chip-m_card-THUMBSUP\"]") :click)
+            (funcall assert-eq (js-length reaction-calls) 1 "reaction toggle fires callback")
+
+            (funcall assert-eq (js-call (js-call el :querySelector "[data-testid=\"im-unread-c_dev\"]") :getAttribute "data-unread-count") "5" "unread badge shows 5")
+            (js-call (js-call el :querySelector "[data-testid=\"im-conv-mute-c_dev\"]") :click)
+            (funcall assert-true (nullish? (js-call el :querySelector "[data-testid=\"im-unread-c_dev\"]")) "muted conversation hides unread badge")
+            (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"im-active-muted-pill\"]"))) "active header shows muted pill")
+            (js-call (js-call el :querySelector "[data-testid=\"im-conv-pin-c_dev\"]") :click)
+            (funcall assert-eq (js-length remote-sync-calls) 0 "local mute/pin never invokes remote read sync")
+            (js-call (js-call el :querySelector "[data-testid=\"im-local-clear-read\"]") :click)
+            (funcall assert-eq (js-length remote-sync-calls) 0 "decoupled local clear never triggers remote read sync")
+            (js-call (js-call el :querySelector "[data-testid=\"im-remote-sync-read\"]") :click)
+            (funcall assert-eq (js-length remote-sync-calls) 1 "explicit remote sync triggers callback")
+
+            (js-call (js-call el :querySelector "[data-testid=\"im-open-thread-m_card\"]") :click)
+            (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"im-thread-pane\"]"))) "Thread pane opened")
+            (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"im-thread-unread-badge\"]"))) "Thread unread badge rendered")
+            (js-call (js-call el :querySelector "[data-testid=\"im-thread-mark-read\"]") :click)
+            (funcall assert-true (nullish? (js-call el :querySelector "[data-testid=\"im-thread-unread-badge\"]")) "Thread unread badge cleared")
+            (let ((t-inp (js-call el :querySelector "[data-testid=\"im-thread-reply-input\"]")))
+              (put t-inp :value "Thread ack")
+              (js-call t-inp :dispatchEvent (new globalThis/Event "input" (js-object :bubbles t)))
+              (js-call (js-call el :querySelector "[data-testid=\"im-thread-reply-submit\"]") :click)
+              (funcall assert-eq (js-length thread-reply-calls) 1 "Thread reply dispatched")))
+          (cleanup handle el))))
+
+      (funcall test-fn "ui/app ImInlineAiCardElx enforces strict zero-outbound isolation and multi-quote follow-up" (lambda ()
+        (let* ((el (make-container))
+               (outbound-im-sends 0)
+               (local-ai-calls (js-array))
+               (removed-ids (js-array))
+               (handle (mount
+                         (lambda ()
+                           (ImInlineAiCardElx
+                             (js-object
+                               :conversationId "oc_dev"
+                               :quotedMessages (js-array
+                                                 (js-object :id "q1" :author "DevA" :text "Cargo test failed on feature gate")
+                                                 (js-object :id "q2" :author "DevB" :text "Need offline locked check"))
+                               :onSendMessage (lambda (_x) (setq outbound-im-sends (+ outbound-im-sends 1)))
+                               :onRemoveQuote (lambda (qid) (js-call removed-ids :push qid))
+                               :onAskLocalAi (lambda (req) (js-call local-ai-calls :push req) "本地总结：需补 feature-gate 检查"))))
+                         el)))
+          (let ((card (js-call el :querySelector "[data-testid=\"im-inline-ai-card\"]"))
+                (badge (js-call el :querySelector "[data-testid=\"im-inline-ai-isolation-badge\"]"))
+                (inp (js-call el :querySelector "[data-testid=\"im-inline-ai-input\"]")))
+            (funcall assert-eq (js-call card :getAttribute "data-zero-outbound") "true" "zero-outbound flag present")
+            (funcall assert-true (js-call (get badge :textContent) :includes "零外发") "isolation badge text rendered")
+            (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"im-inline-ai-quote-q1\"]"))) "first quote present")
+            (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"im-inline-ai-quote-q2\"]"))) "second quote present")
+            (js-call (js-call el :querySelector "[data-testid=\"im-inline-ai-remove-quote-q1\"]") :click)
+            (funcall assert-eq (js-length removed-ids) 1 "quote remove callback invoked")
+
+            (put inp :value "请只在本机分析两段引用的根因")
+            (js-call inp :dispatchEvent (new globalThis/Event "input" (js-object :bubbles t)))
+            (js-call (js-call el :querySelector "[data-testid=\"im-inline-ai-submit\"]") :click)
+            (funcall assert-eq (js-length local-ai-calls) 1 "onAskLocalAi invoked")
+            (funcall assert-eq (get (aref local-ai-calls 0) :zeroOutbound) t "local AI request flagged zeroOutbound")
+            (funcall assert-eq (js-length (get (aref local-ai-calls 0) :quotes)) 2 "multi-quote array forwarded to local AI")
+            (funcall assert-eq outbound-im-sends 0 "CRITICAL: outbound IM send count MUST stay 0"))
+          (cleanup handle el))))))
+
+  (export runTests))

@@ -1,0 +1,144 @@
+(module hacos.app.shell
+  (import "elide/dom" Show For)
+  (import "elide/virtual" VirtualList)
+  (import "../../../kit/src/icons.elx" Icon ProjectAvatar)
+  (import "../../../reader/src/reader-view.elx" LocalReaderView)
+
+  (defun CollapsedSidebarToggleSpace (props)
+    <div
+      data-slot="collapsed-sidebar-toggle-space"
+      class={(str "hacos-collapsed-sidebar-toggle-space shrink-0 " (or (get props :class) ""))}
+    >
+      <button
+        type="button"
+        data-action="toggle-left-sidebar"
+        aria-label="切换侧边栏"
+        class="hacos-icon-btn"
+        onClick={(lambda (ev)
+                    (when (= (value-type (get props :onToggle)) "function")
+                      (js-call props :onToggle ev)))}
+      >
+        <Icon name="sidebar" size={15} />
+      </button>
+    </div>)
+
+  (defun WorkspaceShell (props)
+    (let* ((store (get props :store))
+           (router (get store :router))
+           (pathname (lambda () (funcall (get router :pathname))))
+           (left-open (lambda () (funcall (get store :leftOpen))))
+           (right-open (lambda () (funcall (get store :rightOpen))))
+           (palette (lambda () (js-call (get store :theme) :palette)))
+           (scheme (lambda () (js-call (get store :theme) :resolvedScheme)))
+           (telemetry (lambda () (funcall (get store :telemetry))))
+           (sessions (lambda () (funcall (get store :sessions))))
+           (workspaces (lambda () (funcall (get store :workspaces))))
+           (active-ws (lambda ()
+                        (let ((id (funcall (get store :activeWorkspaceId))))
+                          (js-call (funcall workspaces) :find (lambda (w) (= (get w :id) id)))))))
+      <div
+        data-component="workspace-shell"
+        data-left-open={(if (funcall left-open) "true" "false")}
+        data-right-open={(if (funcall right-open) "true" "false")}
+        class="hacos-shell"
+      >
+        <header data-slot="titlebar" class="hacos-titlebar h-11">
+          <div class="flex items-center gap-2">
+            <CollapsedSidebarToggleSpace onToggle={(lambda (_ev) (js-call store :setLeftOpen (not (funcall left-open))))} />
+            <ProjectAvatar name={(or (and (funcall active-ws) (get (funcall active-ws) :name)) "Hacos")} accent={(get (funcall palette) :accent)} size={22} />
+            <span class="text-xs font-semibold">Hacos</span>
+            <span class="hacos-badge hacos-badge-accent">{(get (funcall palette) :label)}</span>
+          </div>
+
+          <nav class="hacos-titlebar-nav" aria-label="主导航">
+            <button type="button" data-nav="/" class={(if (= (funcall pathname) "/") "hacos-nav-pill active" "hacos-nav-pill")} onClick={(lambda (_ev) (js-call router :navigate "/"))}>首页</button>
+            <button type="button" data-nav="/sessions" class={(if (js-call (funcall pathname) :startsWith "/sessions") "hacos-nav-pill active" "hacos-nav-pill")} onClick={(lambda (_ev) (js-call router :navigate (str "/sessions/" (funcall (get store :activeSessionId)))))}>会话</button>
+            <button type="button" data-nav="/reader" class={(if (= (funcall pathname) "/reader") "hacos-nav-pill active" "hacos-nav-pill")} onClick={(lambda (_ev) (js-call router :navigate "/reader"))}>阅读器</button>
+            <button type="button" data-nav="/browser" class={(if (= (funcall pathname) "/browser") "hacos-nav-pill active" "hacos-nav-pill")} onClick={(lambda (_ev) (js-call router :navigate "/browser"))}>浏览器</button>
+            <button type="button" data-nav="/im" class={(if (js-call (funcall pathname) :startsWith "/im") "hacos-nav-pill active" "hacos-nav-pill")} onClick={(lambda (_ev) (js-call router :navigate "/im"))}>飞书 IM</button>
+            <button type="button" data-nav="/rooms" class={(if (js-call (funcall pathname) :startsWith "/rooms") "hacos-nav-pill active" "hacos-nav-pill")} onClick={(lambda (_ev) (js-call router :navigate "/rooms"))}>Rooms</button>
+            <button type="button" data-nav="/mesh" class={(if (js-call (funcall pathname) :startsWith "/mesh") "hacos-nav-pill active" "hacos-nav-pill")} onClick={(lambda (_ev) (js-call router :navigate "/mesh"))}>Mesh</button>
+            <Show when={(not (and store (get store :isDesktopIpc)))}>
+              <button type="button" data-nav="/pair" class={(if (js-call (funcall pathname) :startsWith "/pair") "hacos-nav-pill active" "hacos-nav-pill")} onClick={(lambda (_ev) (js-call router :navigate "/pair"))}>连接</button>
+            </Show>
+            <button type="button" data-nav="/settings" class={(if (js-call (funcall pathname) :startsWith "/settings") "hacos-nav-pill active" "hacos-nav-pill")} onClick={(lambda (_ev) (js-call router :navigate "/settings"))}>设置</button>
+          </nav>
+
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              data-action="open-l05-telemetry"
+              class="hacos-btn hacos-btn-ghost hacos-btn-xs font-mono"
+              onClick={(lambda (_ev) (js-call store :setL05Open t))}
+            >{(str "L0–L5 " (or (get (funcall telemetry) :totalTokens) 0) "t")}</button>
+            <button
+              type="button"
+              data-action="toggle-theme"
+              aria-label="切换明暗主题"
+              class="hacos-icon-btn"
+              onClick={(lambda (_ev) (js-call store :updateSetting "appearance.theme" (if (= (funcall scheme) "dark") "light" "dark")))}
+            >
+              <Icon name={(if (= (funcall scheme) "dark") "sun" "moon")} size={14} />
+            </button>
+            <button
+              type="button"
+              data-action="toggle-collab-drawer"
+              aria-label="打开协作网络"
+              class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+              onClick={(lambda (_ev) (js-call store :setCollabOpen (not (funcall (get store :collabOpen)))))}
+            >协作网络</button>
+            <button
+              type="button"
+              data-action="toggle-right-panel"
+              aria-label="切换右侧检查器"
+              class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+              onClick={(lambda (_ev) (js-call store :setRightOpen (not (funcall right-open))))}
+            >检查器</button>
+          </div>
+        </header>
+
+        <div class="hacos-workspace-panes">
+          <Show when={(funcall left-open)}>
+            <aside data-pane="left" class="hacos-left-pane">
+              <div class="flex items-center justify-between px-2 py-1.5">
+                <span class="text-xs font-semibold opacity-75">会话列表</span>
+                <button
+                  type="button"
+                  data-action="sidebar-new-session"
+                  class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+                  onClick={(lambda (_ev) (js-call router :navigate "/new"))}
+                >+ 新建</button>
+              </div>
+              <VirtualList
+                items={sessions}
+                estimateSize={40}
+                viewportHeight={360}
+                class="hacos-sidebar-sessions"
+                renderItem={(lambda (s _i)
+                              <button
+                                type="button"
+                                data-sidebar-session={(get s :id)}
+                                class={(if (= (get s :id) (funcall (get store :activeSessionId))) "hacos-tree-row hacos-tree-row-selected" "hacos-tree-row")}
+                                onClick={(lambda (_ev)
+                                            (js-call store :setActiveSessionId (get s :id))
+                                            (js-call router :navigate (str "/sessions/" (get s :id))))}
+                              >
+                                <span class="truncate">{(get s :title)}</span>
+                              </button>)}
+              />
+            </aside>
+          </Show>
+
+          <main data-pane="center" class="hacos-center-pane">
+            {(get props :children)}
+          </main>
+
+          <Show when={(funcall right-open)}>
+            <aside data-pane="right" class="hacos-right-pane">
+              <LocalReaderView preview={(funcall (get store :preview))} />
+            </aside>
+          </Show>
+        </div>
+      </div>))
+
+  (export CollapsedSidebarToggleSpace WorkspaceShell))

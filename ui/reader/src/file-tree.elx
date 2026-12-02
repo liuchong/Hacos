@@ -1,0 +1,80 @@
+(module hacos.reader.file_tree
+  (import "elide/core" signal)
+  (import "elide/dom" Show)
+  (import "elide/virtual" VirtualList)
+  (import "../../kit/src/icons.elx" FileIcon Icon)
+
+  (defun flatten-tree (entries expanded-map query depth out)
+    (let ((q (js-call (str (or query "")) :toLowerCase))
+          (i 0))
+      (while (< i (js-length entries))
+        (let* ((node (aref entries i))
+               (path (or (get node :path) (get node :name) ""))
+               (name (or (get node :name) path))
+               (is-dir (or (= (get node :kind) "dir") (not (nullish? (get node :children)))))
+               (children (or (get node :children) (js-array)))
+               (is-open (or (> (js-length q) 0) (not (nullish? (aref expanded-map path)))))
+               (matches (or (= (js-length q) 0) (>= (js-call (js-call name :toLowerCase) :indexOf q) 0))))
+          (when matches
+            (js-call out :push (js-object :path path :name name :isDir is-dir :depth depth :open is-open)))
+          (when (and is-dir is-open (> (js-length children) 0))
+            (flatten-tree children expanded-map query (+ depth 1) out)))
+        (setq i (+ i 1))))
+    out)
+
+  (defun VirtualFileTree (props)
+    (let* ((filter-pair (signal ""))
+           (filter-q (aref filter-pair 0))
+           (set-filter-q (aref filter-pair 1))
+           (exp-pair (signal (js-object)))
+           (expanded (aref exp-pair 0))
+           (set-expanded (aref exp-pair 1))
+           (rows (lambda ()
+                   (flatten-tree (or (get props :entries) (js-array)) (funcall expanded) (funcall filter-q) 0 (js-array))))
+           (toggle-dir (lambda (path)
+                         (let ((next (Object/assign (js-object) (funcall expanded))))
+                           (if (aref next path)
+                             (put next path undefined)
+                             (put next path t))
+                           (funcall set-expanded next)))))
+      <div data-component="virtual-file-tree" class={(str "hacos-file-tree " (or (get props :class) ""))}>
+        <div class="hacos-file-tree-search">
+          <input
+            type="text"
+            placeholder="过滤文件..."
+            value={(funcall filter-q)}
+            onInput={(lambda (ev) (funcall set-filter-q (get (get ev :target) :value)))}
+            class="hacos-input hacos-input-sm w-full"
+          />
+        </div>
+        <VirtualList
+          items={rows}
+          estimateSize={(or (get props :rowHeight) 28)}
+          overscan={6}
+          viewportHeight={(or (get props :viewportHeight) 360)}
+          class="hacos-file-tree-list"
+          renderItem={(lambda (item _idx)
+                        <button
+                          type="button"
+                          data-path={(get item :path)}
+                          data-selected={(if (= (get props :selectedPath) (get item :path)) "true" "false")}
+                          style={(js-object :paddingLeft (str (+ 8 (* (get item :depth) 14)) "px"))}
+                          class={(if (= (get props :selectedPath) (get item :path)) "hacos-tree-row hacos-tree-row-selected" "hacos-tree-row")}
+                          onClick={(lambda (_ev)
+                                      (if (get item :isDir)
+                                        (funcall toggle-dir (get item :path))
+                                        (when (= (value-type (get props :onSelect)) "function")
+                                          (js-call props :onSelect (get item :path) item))))}
+                        >
+                          <Show
+                            when={(get item :isDir)}
+                            fallback={<FileIcon filename={(get item :name)} />}
+                          >
+                            <Icon name={(if (get item :open) "folder-open" "folder")} size={14} />
+                          </Show>
+                          <span class="truncate">{(get item :name)}</span>
+                        </button>)}
+        />
+      </div>))
+
+  (export flatten-tree VirtualFileTree))

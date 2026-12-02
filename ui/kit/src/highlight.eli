@@ -1,0 +1,80 @@
+(module hacos.kit.highlight
+  (import "./sanitize.eli" escape-html)
+
+  (defconst KEYWORDS
+    (new globalThis/Set
+      (js-array
+        "fn" "let" "mut" "pub" "struct" "enum" "impl" "trait" "for" "while" "loop" "if" "else"
+        "match" "return" "use" "mod" "async" "await" "const" "type" "where" "crate" "self" "super"
+        "defun" "defvar" "defconst" "defasync" "module" "import" "export" "lambda" "when" "unless"
+        "cond" "progn" "setq" "funcall" "js-object" "js-array"
+        "function" "import" "from" "export" "default" "class" "extends" "new" "try" "catch"
+        "finally" "throw" "true" "false" "null" "undefined" "SELECT" "FROM" "WHERE" "INSERT" "UPDATE")))
+
+  (defun highlight-line-html (line lang)
+    (let* ((s (str (or line "")))
+           (l (js-call (str (or lang "")) :toLowerCase))
+           (trim (js-call s :trim)))
+      (cond
+        ((or (js-call trim :startsWith "//")
+             (js-call trim :startsWith ";;")
+             (and (or (= l "sh") (= l "bash") (= l "toml") (= l "yaml") (= l "py") (= l "python"))
+                  (js-call trim :startsWith "#")))
+          (str "<span class=\"tok-cmt\">" (escape-html s) "</span>"))
+        (t
+          (let ((out (js-array))
+                (i 0)
+                (n (js-length s)))
+            (while (< i n)
+              (let ((ch (js-call s :charAt i)))
+                (cond
+                  ((or (= ch "\"") (= ch "'") (= ch "`"))
+                    (let ((quote-ch ch)
+                          (j (+ i 1))
+                          (esc false))
+                      (while (and (< j n) (or esc (not (= (js-call s :charAt j) quote-ch))))
+                        (if esc
+                          (setq esc false)
+                          (when (= (js-call s :charAt j) "\\")
+                            (setq esc t)))
+                        (setq j (+ j 1)))
+                      (when (< j n) (setq j (+ j 1)))
+                      (js-call out :push (str "<span class=\"tok-str\">" (escape-html (js-call s :slice i j)) "</span>"))
+                      (setq i j)))
+                  ((and (= ch "/") (< (+ i 1) n) (= (js-call s :charAt (+ i 1)) "/"))
+                    (js-call out :push (str "<span class=\"tok-cmt\">" (escape-html (js-call s :slice i)) "</span>"))
+                    (setq i n))
+                  ((and (= ch ";") (< (+ i 1) n) (= (js-call s :charAt (+ i 1)) ";"))
+                    (js-call out :push (str "<span class=\"tok-cmt\">" (escape-html (js-call s :slice i)) "</span>"))
+                    (setq i n))
+                  ((js-call (new globalThis/RegExp "[0-9]") :test ch)
+                    (let ((j (+ i 1)))
+                      (while (and (< j n) (js-call (new globalThis/RegExp "[0-9a-fA-Fx._]") :test (js-call s :charAt j)))
+                        (setq j (+ j 1)))
+                      (js-call out :push (str "<span class=\"tok-num\">" (escape-html (js-call s :slice i j)) "</span>"))
+                      (setq i j)))
+                  ((js-call (new globalThis/RegExp "[A-Za-z_]") :test ch)
+                    (let ((j (+ i 1)))
+                      (while (and (< j n) (js-call (new globalThis/RegExp "[A-Za-z0-9_-]") :test (js-call s :charAt j)))
+                        (setq j (+ j 1)))
+                      (let ((word (js-call s :slice i j)))
+                        (if (js-call KEYWORDS :has word)
+                          (js-call out :push (str "<span class=\"tok-kw\">" (escape-html word) "</span>"))
+                          (js-call out :push (escape-html word)))
+                        (setq i j))))
+                  (t
+                    (js-call out :push (escape-html ch))
+                    (setq i (+ i 1))))))
+            (js-call out :join ""))))))
+
+  (defun highlight-code-html (code lang)
+    (let* ((lines (js-call (str (or code "")) :split "\n"))
+           (html-lines (js-call lines :map (lambda (line) (highlight-line-html line lang)))))
+      (js-call html-lines :join "\n")))
+
+  (defconst highlightLineHtml highlight-line-html)
+  (defconst highlightCodeHtml highlight-code-html)
+
+  (export
+    highlight-line-html highlightLineHtml
+    highlight-code-html highlightCodeHtml))

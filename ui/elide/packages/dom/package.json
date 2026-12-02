@@ -1,0 +1,14 @@
+{
+  "name": "@elide/dom",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Whole-subtree static template cloning, LIS keyed lists, event delegation, and isolated mount/dispose for elide.",
+  "license": "0PL-1.0",
+  "type": "module",
+  "dependencies": {
+    "eliscript": "0.1.4"
+  },
+  "exports": {
+    ".": "./dist/index.mjs"
+  }
+}

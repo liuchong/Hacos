@@ -1,0 +1,374 @@
+(module hacos.app.mesh.topology_canvas
+  (import "elide/core" signal computed)
+  (import "elide/dom" Show For on-mount)
+  (import "./topology-layout.eli" compute-topology-layout filter-topology-graph)
+  (import "./node-inspector.elx" NodeInspector)
+  (import "./edge-action-popover.elx" EdgeActionPopover)
+
+  (defconst LAYER_META
+    (js-array
+      (js-object :kind "im_source" :label "IM 通道" :badge "hacos-badge")
+      (js-object :kind "subscription_group" :label "订阅组" :badge "hacos-badge")
+      (js-object :kind "internal_session" :label "内部会话" :badge "hacos-badge")
+      (js-object :kind "child_session" :label "子会话" :badge "hacos-badge")
+      (js-object :kind "external_agent" :label "外部 AI" :badge "hacos-badge")
+      (js-object :kind "remote_node" :label "远程节点" :badge "hacos-badge")))
+
+  (defconst DEFAULT_TOPOLOGY_GRAPH
+    (js-object
+      :nodes (js-array
+               (js-object :nodeId "im:lark:oc_hacos_dev" :kind "im_source" :label "飞书 · 研发协作群" :state "connected" :metadata (js-object :channel "lark" :chatId "oc_hacos_dev"))
+               (js-object :nodeId "sub:default" :kind "subscription_group" :label "@提及路由组" :state "active")
+               (js-object :nodeId "ses-1" :kind "internal_session" :label "Hacos 主工作区会话" :state "ready" :metadata (js-object :sessionId "ses-1")))
+      :edges (js-array
+               (js-object :edgeId "edge-1" :kind "subscription" :sourceNodeId "im:lark:oc_hacos_dev" :targetNodeId "sub:default" :enabled t)
+               (js-object :edgeId "edge-2" :kind "dispatch" :sourceNodeId "sub:default" :targetNodeId "ses-1" :enabled t))))
+
+  (defun TopologyCanvas (props)
+    (let* ((graph-pair (signal (or (get props :initialGraph) DEFAULT_TOPOLOGY_GRAPH)))
+           (raw-graph (js-nth 0 graph-pair))
+           (set-raw-graph (js-nth 1 graph-pair))
+           (kinds-pair (signal (js-object
+                                 :im_source t
+                                 :subscription_group t
+                                 :internal_session t
+                                 :child_session t
+                                 :external_agent t
+                                 :remote_node t)))
+           (visible-kinds (js-nth 0 kinds-pair))
+           (set-visible-kinds (js-nth 1 kinds-pair))
+           (query-pair (signal ""))
+           (query (js-nth 0 query-pair))
+           (set-query (js-nth 1 query-pair))
+           (zoom-pair (signal 1.0))
+           (zoom (js-nth 0 zoom-pair))
+           (set-zoom (js-nth 1 zoom-pair))
+           (pan-pair (signal (js-object :x 0 :y 0)))
+           (pan (js-nth 0 pan-pair))
+           (set-pan (js-nth 1 pan-pair))
+           (sel-node-pair (signal nil))
+           (selected-node (js-nth 0 sel-node-pair))
+           (set-selected-node (js-nth 1 sel-node-pair))
+           (sel-edge-pair (signal nil))
+           (selected-edge (js-nth 0 sel-edge-pair))
+           (set-selected-edge (js-nth 1 sel-edge-pair))
+           (connect-src-pair (signal nil))
+           (connect-source (js-nth 0 connect-src-pair))
+           (set-connect-source (js-nth 1 connect-src-pair))
+           (rewire-pair (signal nil))
+           (rewire-edge (js-nth 0 rewire-pair))
+           (set-rewire-edge (js-nth 1 rewire-pair))
+           (rewire-confirm-pair (signal nil))
+           (pending-rewire (js-nth 0 rewire-confirm-pair))
+           (set-pending-rewire (js-nth 1 rewire-confirm-pair))
+           (migrate-ctx-pair (signal t))
+           (migrate-ctx (js-nth 0 migrate-ctx-pair))
+           (set-migrate-ctx (js-nth 1 migrate-ctx-pair))
+           (notice-pair (signal ""))
+           (notice (js-nth 0 notice-pair))
+           (set-notice (js-nth 1 notice-pair))
+           (client (lambda () (get props :meshClient)))
+           (layout (computed (lambda () (compute-topology-layout (funcall raw-graph)))))
+           (filtered (computed (lambda () (filter-topology-graph (funcall layout) (funcall visible-kinds) (funcall query)))))
+           (refresh-topology
+             (lambda ()
+               (let ((mc (funcall client)))
+                 (when (not (nullish? mc))
+                   (js-call
+                     (js-call (js-call mc :topology)
+                              :then (lambda (g)
+                                      (funcall set-raw-graph (or g DEFAULT_TOPOLOGY_GRAPH))))
+                     :catch (lambda (err)
+                              (funcall set-notice (str "拓扑加载失败: " (or (get err :message) (str err))))))))))
+           (connect-nodes
+             (lambda (src-id dst-id)
+               (unless (= src-id dst-id)
+                 (let ((mc (funcall client)))
+                   (when (not (nullish? mc))
+                     (js-call
+                       (js-call (js-call mc :rpc "topology.connect"
+                                         (js-object :sourceNodeId src-id :targetNodeId dst-id :kind "subscription"))
+                                :then (lambda (_r)
+                                        (funcall set-notice (str "已建立路由连线: " src-id " → " dst-id))
+                                        (funcall refresh-topology)))
+                       :catch (lambda (err)
+                                (funcall set-notice (str "建连失败: " (or (get err :message) (str err)))))))))))
+           (toggle-edge
+             (lambda (edge next-enabled)
+               (let ((mc (funcall client)))
+                 (if (nullish? mc)
+                   (let* ((g (funcall raw-graph))
+                          (next-edges (js-call (or (get g :edges) (js-array)) :map (lambda (e)
+                                        (if (= (or (get e :edgeId) (get e :edge_id)) (get edge :edgeId))
+                                          (Object/assign (js-object) e (js-object :enabled next-enabled))
+                                          e)))))
+                     (funcall set-raw-graph (Object/assign (js-object) g (js-object :edges next-edges)))
+                     (funcall set-selected-edge nil)
+                     (funcall set-notice (if next-enabled "已启用路由连线" "已暂停路由连线")))
+                   (js-call
+                     (js-call (js-call mc :rpc "topology.toggle"
+                                       (js-object :edgeId (get edge :edgeId) :enabled next-enabled))
+                              :then (lambda (_r)
+                                      (funcall set-selected-edge nil)
+                                      (funcall set-notice (if next-enabled "已启用路由连线" "已暂停路由连线"))
+                                      (funcall refresh-topology)))
+                     :catch (lambda (err)
+                              (funcall set-notice (str "切换状态失败: " (or (get err :message) (str err))))))))))
+           (execute-rewire
+             (lambda (edge new-target-id migrate)
+               (let ((mc (funcall client)))
+                 (when (not (nullish? mc))
+                   (js-call
+                     (js-call (js-call mc :rpc "topology.rewire"
+                                       (js-object
+                                         :edgeId (get edge :edgeId)
+                                         :newTargetNodeId new-target-id
+                                         :migrateContext migrate))
+                              :then (lambda (_r)
+                                      (funcall set-pending-rewire nil)
+                                      (funcall set-rewire-edge nil)
+                                      (funcall set-notice (str "已热转接至节点: " new-target-id))
+                                      (funcall refresh-topology)))
+                     :catch (lambda (err)
+                              (funcall set-notice (str "热转接失败: " (or (get err :message) (str err)))))))))))
+
+      (on-mount
+        (lambda ()
+          (when (and (nullish? (get props :initialGraph)) (not (nullish? (funcall client))))
+            (funcall refresh-topology))
+          nil))
+
+      <div class="flex h-full min-h-0 flex-1 flex-col text-v2-text-text-base" data-testid="mesh-topology-root">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-v2-border-border-muted px-4 py-2 text-xs">
+          <div class="flex flex-wrap items-center gap-1.5" data-testid="mesh-layer-filters">
+            <For each={LAYER_META} key={(lambda (l _i) (get l :kind))}>
+              {(lambda (layer _i)
+                (let* ((k (str (get (layer) :kind)))
+                       (on? (lambda () (not (eq (aref (funcall visible-kinds) k) false)))))
+                  <button
+                    type="button"
+                    data-testid={(str "mesh-filter-" k)}
+                    class="rounded-md border px-2 py-0.5 text-[11px] font-medium transition-opacity"
+                    class:border-v2-border-border-muted={(funcall on?)}
+                    class:opacity-45={(not (funcall on?))}
+                    onClick={(lambda (_ev)
+                                (let ((next (Object/assign (js-object) (funcall visible-kinds))))
+                                  (put next k (not (funcall on?)))
+                                  (funcall set-visible-kinds next)))}
+                  >{(get (layer) :label)}</button>))}
+            </For>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <input
+              type="text"
+              placeholder="搜索节点名称或 ID..."
+              data-testid="mesh-topology-search"
+              class="hacos-input w-48"
+              value={(funcall query)}
+              onInput={(lambda (ev) (funcall set-query (get (get ev :target) :value)))}
+            />
+            <button
+              type="button"
+              data-testid="mesh-zoom-out"
+              class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+              onClick={(lambda (_ev) (funcall set-zoom (Math/max 0.3 (- (funcall zoom) 0.15))))}
+            >-</button>
+            <span class="tabular-nums w-12 text-center" data-testid="mesh-zoom-label">{(str (Math/round (* (funcall zoom) 100)) "%")}</span>
+            <button
+              type="button"
+              data-testid="mesh-zoom-in"
+              class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+              onClick={(lambda (_ev) (funcall set-zoom (Math/min 2.5 (+ (funcall zoom) 0.15))))}
+            >+</button>
+            <button
+              type="button"
+              data-testid="mesh-topology-refresh"
+              class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+              onClick={(lambda (_ev) (funcall refresh-topology))}
+            >刷新</button>
+          </div>
+        </div>
+
+        <Show when={(> (js-length (funcall notice)) 0)}>
+          <div class="border-b border-v2-border-border-muted bg-v2-background-bg-layer-01/70 px-4 py-1 text-[11px]" data-testid="mesh-topology-notice">
+            {(funcall notice)}
+          </div>
+        </Show>
+
+        <div class="relative flex min-h-0 flex-1 overflow-hidden">
+          <div
+            data-testid="mesh-canvas-viewport"
+            class="relative flex-1 overflow-hidden bg-v2-background-bg-base select-none"
+            onWheel={(lambda (ev)
+                       (let ((d (if (> (get ev :deltaY) 0) -0.1 0.1)))
+                         (funcall set-zoom (Math/max 0.25 (Math/min 2.5 (+ (funcall zoom) d))))))}
+          >
+            <div
+              data-testid="mesh-canvas-stage"
+              class="relative origin-top-left"
+              style={(js-object
+                       :width (str (get (funcall filtered) :width) "px")
+                       :height (str (get (funcall filtered) :height) "px")
+                       :transform (str "translate3d(" (get (funcall pan) :x) "px," (get (funcall pan) :y) "px,0) scale(" (funcall zoom) ")")) }
+            >
+              <svg
+                data-testid="mesh-edges-svg"
+                class="absolute inset-0 pointer-events-auto"
+                width={(str (get (funcall filtered) :width))}
+                height={(str (get (funcall filtered) :height))}
+              >
+                <For each={(get (funcall filtered) :edges)} key={(lambda (e _i) (get e :edgeId))}>
+                  {(lambda (edge _i)
+                    <g data-testid={(str "mesh-edge-" (get (edge) :edgeId))}>
+                      <path
+                        d={(get (edge) :svgPath)}
+                        fill="none"
+                        stroke={(if (get (edge) :enabled) "var(--hacos-accent)" "var(--v2-border-border-base)")}
+                        stroke-width={(if (get (edge) :enabled) "2" "1.5")}
+                        stroke-dasharray={(if (get (edge) :enabled) "" "5 5")}
+                      />
+                      <circle
+                        data-testid={(str "mesh-edge-mid-" (get (edge) :edgeId))}
+                        cx={(str (get (edge) :mx))}
+                        cy={(str (get (edge) :my))}
+                        r="7"
+                        fill={(if (get (edge) :enabled) "var(--hacos-accent)" "var(--v2-border-border-base)")}
+                        class="cursor-pointer"
+                        onClick={(lambda (_ev) (funcall set-selected-edge (edge)))}
+                      />
+                      <circle
+                        data-testid={(str "mesh-edge-end-" (get (edge) :edgeId))}
+                        cx={(str (get (edge) :tx))}
+                        cy={(str (get (edge) :ty))}
+                        r="6"
+                        fill="var(--v2-state-fg-warning)"
+                        class="cursor-grab"
+                        onMouseDown={(lambda (_ev) (funcall set-rewire-edge (edge)))}
+                        onClick={(lambda (_ev) (funcall set-rewire-edge (edge)))}
+                      />
+                    </g>)}
+                </For>
+              </svg>
+
+              <div class="relative z-10 pointer-events-none" data-testid="mesh-nodes-layer">
+                <For each={(get (funcall filtered) :nodes)} key={(lambda (n _i) (get n :nodeId))}>
+                  {(lambda (node _i)
+                    (let ((nid (lambda () (get (node) :nodeId))))
+                      <div
+                        data-testid={(str "mesh-node-" (funcall nid))}
+                        class="pointer-events-auto absolute rounded-xl border bg-v2-background-bg-layer-01/95 p-2.5 shadow-sm text-xs flex flex-col justify-between cursor-pointer transition-shadow"
+                        class:border-v2-border-border-focus={(or (and (not (nullish? (funcall selected-node)))
+                                                                     (= (get (funcall selected-node) :nodeId) (funcall nid)))
+                                                                (get (node) :highlighted))}
+                        class:border-v2-border-border-muted={(not (get (node) :highlighted))}
+                        style={(js-object
+                                 :left (str (get (node) :x) "px")
+                                 :top (str (get (node) :y) "px")
+                                 :width (str (get (node) :width) "px")
+                                 :height (str (get (node) :height) "px"))}
+                        onClick={(lambda (_ev)
+                                   (cond
+                                     ((not (nullish? (funcall connect-source)))
+                                       (let ((src (funcall connect-source)))
+                                         (funcall set-connect-source nil)
+                                         (funcall connect-nodes src (funcall nid))))
+                                     ((not (nullish? (funcall rewire-edge)))
+                                       (funcall set-pending-rewire (js-object :edge (funcall rewire-edge) :newTargetNodeId (funcall nid))))
+                                     (t
+                                       (funcall set-selected-node (node)))))}
+                        onMouseUp={(lambda (_ev)
+                                     (cond
+                                       ((not (nullish? (funcall connect-source)))
+                                         (let ((src (funcall connect-source)))
+                                           (funcall set-connect-source nil)
+                                           (funcall connect-nodes src (funcall nid))))
+                                       ((not (nullish? (funcall rewire-edge)))
+                                         (funcall set-pending-rewire (js-object :edge (funcall rewire-edge) :newTargetNodeId (funcall nid))))
+                                       (t nil)))}
+                      >
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="font-semibold truncate">{(get (node) :label)}</span>
+                          <span class="rounded px-1.5 py-0.5 text-[10px] border border-v2-border-border-muted">{(get (node) :kind)}</span>
+                        </div>
+                        <div class="flex items-center justify-between gap-2 text-[11px] text-v2-text-text-faint">
+                          <span class="truncate">{(get (node) :state)}</span>
+                          <button
+                            type="button"
+                            data-testid={(str "mesh-node-outport-" (funcall nid))}
+                            title="拖拽或点击连接下游节点"
+                            class="hacos-badge hacos-badge-accent cursor-crosshair"
+                            onMouseDown={(lambda (ev)
+                                           (js-call ev :stopPropagation)
+                                           (funcall set-connect-source (funcall nid)))}
+                            onClick={(lambda (ev)
+                                       (js-call ev :stopPropagation)
+                                       (funcall set-connect-source (funcall nid)))}
+                          >连线</button>
+                        </div>
+                      </div>))}
+                </For>
+              </div>
+
+              <EdgeActionPopover
+                edge={(funcall selected-edge)}
+                onToggle={(lambda (edge next-enabled) (funcall toggle-edge edge next-enabled))}
+                onClose={(lambda () (funcall set-selected-edge nil))}
+              />
+            </div>
+
+            <Show when={(not (nullish? (funcall pending-rewire)))}>
+              <div
+                data-testid="mesh-rewire-confirm-dialog"
+                class="absolute bottom-4 left-1/2 -translate-x-1/2 z-40 rounded-xl border border-v2-border-border-base bg-v2-background-bg-base p-4 shadow-xl text-xs flex flex-col gap-3 w-96"
+              >
+                <div class="font-semibold">确认热转接连线</div>
+                <div class="text-v2-text-text-faint">
+                  {(str "将连线 " (get (get (funcall pending-rewire) :edge) :edgeId)
+                        " 的目标切换至 " (get (funcall pending-rewire) :newTargetNodeId))}
+                </div>
+                <label class="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    data-testid="mesh-rewire-migrate-checkbox"
+                    checked={(funcall migrate-ctx)}
+                    onChange={(lambda (ev) (funcall set-migrate-ctx (get (get ev :target) :checked)))}
+                  />
+                  <span>同步迁移原会话上下文（DispatchContext）至新目标</span>
+                </label>
+                <div class="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    data-testid="mesh-rewire-cancel"
+                    class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+                    onClick={(lambda (_ev)
+                                (funcall set-pending-rewire nil)
+                                (funcall set-rewire-edge nil))}
+                  >取消</button>
+                  <button
+                    type="button"
+                    data-testid="mesh-rewire-confirm"
+                    class="hacos-btn hacos-btn-primary hacos-btn-xs"
+                    onClick={(lambda (_ev)
+                                (let ((pw (funcall pending-rewire)))
+                                  (funcall execute-rewire (get pw :edge) (get pw :newTargetNodeId) (funcall migrate-ctx))))}
+                  >确认转接</button>
+                </div>
+              </div>
+            </Show>
+          </div>
+
+          <NodeInspector
+            node={(funcall selected-node)}
+            onClose={(lambda () (funcall set-selected-node nil))}
+            onNavigate={(get props :onNavigate)}
+            onUpdateNodeConfig={(lambda (node md)
+                                  (let ((mc (funcall client)))
+                                    (when (not (nullish? mc))
+                                      (js-call mc :rpc "rules.upsert"
+                                               (js-object :targetKey (get node :nodeId) :markdown md :expectedRevision 0)))))}
+          />
+        </div>
+      </div>))
+
+  (export TopologyCanvas LAYER_META DEFAULT_TOPOLOGY_GRAPH))

@@ -1,0 +1,109 @@
+(module hacos.reader.patchmark
+  (import "elide/core" signal)
+  (import "elide/dom" For Show)
+  (import "../../kit/src/highlight.eli" highlight-line-html)
+
+  (defun normalize-range (a b)
+    (if (nullish? a)
+      nil
+      (let ((bv (if (nullish? b) a b)))
+        (js-object :start (Math/min a bv) :end (Math/max a bv)))))
+
+  (defun PatchMarkCodeView (props)
+    (let* ((start-pair (signal nil))
+           (sel-start (aref start-pair 0))
+           (set-sel-start (aref start-pair 1))
+           (end-pair (signal nil))
+           (sel-end (aref end-pair 0))
+           (set-sel-end (aref end-pair 1))
+           (comment-pair (signal ""))
+           (comment (aref comment-pair 0))
+           (set-comment (aref comment-pair 1))
+           (local-notes-pair (signal (js-array)))
+           (local-notes (aref local-notes-pair 0))
+           (set-local-notes (aref local-notes-pair 1))
+           (lines (lambda () (js-call (str (or (get props :content) "")) :split "\n")))
+           (lang (lambda () (str (or (get props :language) "text"))))
+           (range (lambda () (normalize-range (funcall sel-start) (funcall sel-end))))
+           (all-notes (lambda ()
+                        (let ((ext (or (get props :annotations) (js-array))))
+                          (js-call ext :concat (funcall local-notes)))))
+           (note-for-line (lambda (ln)
+                            (js-call (funcall all-notes) :filter (lambda (a)
+                              (and (>= ln (get a :startLine)) (<= ln (get a :endLine)))))))
+           (handle-line-click (lambda (ln ev)
+                                (if (and (get ev :shiftKey) (not (nil? (funcall sel-start))))
+                                  (funcall set-sel-end ln)
+                                  (do
+                                    (funcall set-sel-start ln)
+                                    (funcall set-sel-end ln)))))
+           (submit-note (lambda (send-to-session)
+                          (let ((r (funcall range)))
+                            (when r
+                              (let* ((arr (funcall lines))
+                                     (snippet (js-call (js-call arr :slice (- (get r :start) 1) (get r :end)) :join "\n"))
+                                     (entry (js-object
+                                              :id (str "pm-" (Date/now))
+                                              :path (or (get props :path) "untitled")
+                                              :startLine (get r :start)
+                                              :endLine (get r :end)
+                                              :snippet snippet
+                                              :comment (funcall comment))))
+                                (funcall set-local-notes (js-call (funcall local-notes) :concat (js-array entry)))
+                                (when (= (value-type (get props :onAddAnnotation)) "function")
+                                  (js-call props :onAddAnnotation entry))
+                                (when (and send-to-session (= (value-type (get props :onSendToSession)) "function"))
+                                  (js-call props :onSendToSession entry))
+                                (funcall set-comment "")))))))
+      <div data-component="patchmark-code" class={(str "hacos-patchmark " (or (get props :class) ""))}>
+        <div class="hacos-patchmark-bar">
+          <span class="font-mono text-xs">{(or (get props :path) "file")}</span>
+          <Show when={(funcall range)}>
+            <div class="flex items-center gap-2">
+              <span class="text-xs">{(str "L" (get (funcall range) :start) "-L" (get (funcall range) :end))}</span>
+              <input
+                type="text"
+                placeholder="添加批注..."
+                value={(funcall comment)}
+                onInput={(lambda (ev) (funcall set-comment (get (get ev :target) :value)))}
+                class="hacos-input hacos-input-sm"
+              />
+              <button
+                type="button"
+                data-action="patchmark-save"
+                class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+                onClick={(lambda (_ev) (funcall submit-note false))}
+              >保存批注</button>
+              <button
+                type="button"
+                data-action="patchmark-send"
+                class="hacos-btn hacos-btn-primary hacos-btn-xs"
+                onClick={(lambda (_ev) (funcall submit-note t))}
+              >发送到会话</button>
+            </div>
+          </Show>
+        </div>
+        <div class="hacos-code-body">
+          <For each={lines}>
+            {(lambda (line idx)
+              (let* ((ln (+ (funcall idx) 1))
+                     (is-sel (lambda ()
+                               (let ((r (funcall range)))
+                                 (and (not (nil? r)) (>= ln (get r :start)) (<= ln (get r :end)))))))
+                <div
+                  data-line={ln}
+                  data-selected={(if (funcall is-sel) "true" "false")}
+                  class={(str "hacos-code-line " (if (funcall is-sel) "hacos-code-line-selected" ""))}
+                  onClick={(lambda (ev) (funcall handle-line-click ln ev))}
+                >
+                  <span class="hacos-code-ln">{ln}</span>
+                  <span class="hacos-code-src" innerHTML={(highlight-line-html (funcall line) (funcall lang))} />
+                  <Show when={(> (js-length (funcall note-for-line ln)) 0)}>
+                    <span class="hacos-badge hacos-badge-accent">{(str (js-length (funcall note-for-line ln)) " 批注")}</span>
+                  </Show>
+                </div>))}
+          </For>
+        </div>
+      </div>))
+
+  (export PatchMarkCodeView))

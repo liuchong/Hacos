@@ -1,0 +1,20 @@
+# Sections
+
+| name | kind | required | additional |
+| --- | --- | --- | --- |
+| Actor | object | true | false |
+
+# Actor
+
+| name | type | required | enum | max_len |
+| --- | --- | --- | --- | --- |
+| mdp | string | true | 1.1 | 16 |
+| actor_id | string | true | | 128 |
+| kind | string | true | human, bot, agent, session, task | 32 |
+| display_name | string | true | | 128 |
+| provider | string | false | | 64 |
+| state | string | true | idle, working, waiting_input, waiting_task, handed_off, offline | 32 |
+| team_id | string | true | | 128 |
+| current_task | string | false | | 256 |
+| heartbeat_ttl_sec | int | true | | |
+| updated_at | string | true | | 64 |

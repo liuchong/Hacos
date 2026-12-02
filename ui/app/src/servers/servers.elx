@@ -1,0 +1,113 @@
+(module hacos.app.servers
+  (import "elide/core" signal)
+  (import "elide/dom" For Show)
+  (import "../../../bridge/uds-ipc.eli" UDS_CHANNELS)
+
+  (defun ServersView (props)
+    (let* ((store (get props :store))
+           (uds-ok (lambda () (and store (js-call (get store :uds) :available))))
+           (channel-list (lambda () (Object/keys UDS_CHANNELS))))
+      <div data-component="servers-view" class="hacos-subpage">
+        <h2 class="text-sm font-semibold mb-3">hacosd 引擎与 5-UDS 桥接</h2>
+        <div class="hacos-card mb-3">
+          <div class="text-xs font-medium">本地后端形态：Rust `hacosd` 单实例</div>
+          <div class="text-xs opacity-75 mt-1">{(if (funcall uds-ok) "桌面 UDS 桥接已连通 (__HACOS_BRIDGE__)" "Web / HTTP+SSE 传输模式")}</div>
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <For each={channel-list}>
+            {(lambda (ch _i)
+              <div class="hacos-usage-row">
+                <span class="font-mono text-xs">{(funcall ch)}</span>
+                <span class="text-xs opacity-75">{(aref UDS_CHANNELS (funcall ch))}</span>
+              </div>)}
+          </For>
+        </div>
+      </div>))
+
+  (defun PairView (props)
+    (let* ((store (get props :store))
+           (uri-pair (signal ""))
+           (pair-uri (aref uri-pair 0))
+           (set-pair-uri (aref uri-pair 1))
+           (url-pair (signal ""))
+           (srv-url (aref url-pair 0))
+           (set-srv-url (aref url-pair 1))
+           (tok-pair (signal ""))
+           (srv-tok (aref tok-pair 0))
+           (set-srv-tok (aref tok-pair 1))
+           (status-pair (signal ""))
+           (status-msg (aref status-pair 0))
+           (set-status-msg (aref status-pair 1))
+           (is-desktop-ipc (lambda () (and store (get store :isDesktopIpc))))
+           (conn (lambda () (when (and store (get store :pairingConnection)) (funcall (get store :pairingConnection))))))
+      <div data-component="pair-view" class="hacos-subpage">
+        <h2 class="text-sm font-semibold mb-3">连接到服务器（配对 / 令牌）</h2>
+        <Show when={(funcall is-desktop-ipc)}>
+          <div data-testid="pair-desktop-notice" class="hacos-card mb-3">
+            <div class="text-xs font-medium">当前桌面客户端已通过本地 hacosd UDS 桥接运行，无需远端配对。</div>
+          </div>
+        </Show>
+        <Show when={(not (funcall is-desktop-ipc))}>
+          <Show when={(not (nullish? (funcall conn)))}>
+            <div data-testid="pair-connected" class="hacos-card mb-3">
+              <div class="text-xs font-medium">{(if (and (funcall conn) (get (funcall conn) :connected)) "已连接服务器" "已保存服务器")}</div>
+              <div class="text-xs font-mono opacity-80 mt-1">{(or (and (funcall conn) (get (funcall conn) :url)) "")}</div>
+            </div>
+          </Show>
+          <div class="hacos-card mb-3 flex flex-col gap-2">
+            <label class="text-xs font-medium">粘贴 `hacos://pair?...` 配对链接</label>
+            <input
+              type="text"
+              data-testid="pair-uri-input"
+              placeholder="hacos://pair?url=https://...&token=..."
+              value={(funcall pair-uri)}
+              onInput={(lambda (ev) (funcall set-pair-uri (get (get ev :target) :value)))}
+              class="hacos-input font-mono w-full"
+            />
+            <button
+              type="button"
+              data-action="pair-apply-uri"
+              class="hacos-btn hacos-btn-primary hacos-btn-xs"
+              onClick={(async (_ev)
+                         (when (and store (= (value-type (get store :applyPairingUri)) "function"))
+                           (funcall set-status-msg "正在连接并校验凭据...")
+                           (let ((res (await (js-call store :applyPairingUri (funcall pair-uri)))))
+                             (funcall set-status-msg (if (get res :ok) "已连接服务器" (or (get res :error) "配对链接无效"))))))}
+            >连接</button>
+          </div>
+          <div class="hacos-card flex flex-col gap-2">
+            <label class="text-xs font-medium">手动填写服务器 URL 与守护进程令牌</label>
+            <input
+              type="text"
+              data-testid="pair-url-input"
+              placeholder="https://collab.example.com/t/my-mac"
+              value={(funcall srv-url)}
+              onInput={(lambda (ev) (funcall set-srv-url (get (get ev :target) :value)))}
+              class="hacos-input font-mono w-full"
+            />
+            <input
+              type="password"
+              data-testid="pair-token-input"
+              placeholder="daemon token"
+              value={(funcall srv-tok)}
+              onInput={(lambda (ev) (funcall set-srv-tok (get (get ev :target) :value)))}
+              class="hacos-input font-mono w-full"
+            />
+            <button
+              type="button"
+              data-action="pair-connect-manual"
+              class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+              onClick={(async (_ev)
+                         (when (and store (= (value-type (get store :connectServer)) "function"))
+                           (funcall set-status-msg "正在连接并校验凭据...")
+                           (let ((res (await (js-call store :connectServer (funcall srv-url) (funcall srv-tok)))))
+                             (funcall set-status-msg (if (get res :ok) "已连接服务器" (or (get res :error) "连接失败"))))))}
+            >使用令牌连接</button>
+            <Show when={(> (js-length (funcall status-msg)) 0)}>
+              <div data-testid="pair-status" class="text-xs opacity-75">{(funcall status-msg)}</div>
+            </Show>
+          </div>
+        </Show>
+      </div>))
+
+  (export ServersView PairView))

@@ -1,0 +1,210 @@
+(module hacos.build.vscode
+  (import "node:fs" copyFileSync mkdirSync readFileSync rmSync writeFileSync)
+  (import "node:path" join)
+  (import "node:url" pathToFileURL)
+  (import "eliscript/compiler" :as eli-compiler)
+  (import "./fs-walk.eli" find-repo-root)
+
+  (defun assert-bundled-code-clean (bundled-code)
+    (when (not (js-call bundled-code :includes "createRequire"))
+      (throw (new globalThis/Error "vscode bundle missing createRequire loader")))
+    (when (or (not (js-call bundled-code :includes "activate"))
+              (not (js-call bundled-code :includes "deactivate")))
+      (throw (new globalThis/Error "vscode bundle missing activate/deactivate exports")))
+    (let* ((lines (js-call bundled-code :split "\n"))
+           (bad (js-call lines :filter (lambda (line)
+                                         (let ((trimmed (js-call line :trimStart)))
+                                           (and (not (js-call trimmed :startsWith "//"))
+                                                (or (js-call trimmed :includes "from \"eliscript/")
+                                                    (js-call trimmed :includes "from 'eliscript/")
+                                                    (js-call trimmed :includes "import \"eliscript/")
+                                                    (js-call trimmed :includes "import 'eliscript/")
+                                                    (js-call trimmed :includes "require(\"eliscript/")
+                                                    (js-call trimmed :includes "require('eliscript/"))))))))
+      (when (> (js-length bad) 0)
+        (throw (new globalThis/Error (str "vscode bundle left unbundled eliscript runtime import: " (aref bad 0)))))))
+
+  (defasync smoke-activate-bundle (bundled-path)
+    (let* ((g (js* "globalThis"))
+           (prev-api (get g :__HACOS_VSCODE_API__))
+           (registered (js-array))
+           (dyn-import (js* "(u => import(u))"))
+           (mod-url (str (get (pathToFileURL bundled-path) :href) "?smoke=" (Date/now))))
+      (try
+        (Reflect/set g "__HACOS_VSCODE_API__"
+          (js-object
+            :commands (js-object :registerCommand (lambda (id _cb)
+                                                    (js-call registered :push id)
+                                                    (js-object :dispose (lambda () nil))))
+            :window (js-object
+                      :terminals (js-array)
+                      :createTerminal (lambda (_opts) (js-object :show (lambda () nil) :sendText (lambda (_t) nil))))
+            :ViewColumn (js-object :Beside 2)
+            :Uri (js-object :file (lambda (p) p))))
+        (let* ((mod (await (funcall dyn-import mod-url)))
+               (res (js-call mod :activate (js-object :subscriptions (js-array) :asAbsolutePath (lambda (p) p)))))
+          (when (or (not (= (js-length registered) 3))
+                    (not (js-call registered :includes "hacos.openNewTerminal"))
+                    (not (js-call registered :includes "hacos.openTerminal"))
+                    (not (js-call registered :includes "hacos.addFilepathToTerminal"))
+                    (not res))
+            (throw (new globalThis/Error (str "vscode smoke activate registered unexpected commands: " (JSON/stringify registered))))))
+        (finally
+          (if (nullish? prev-api)
+            (Reflect/deleteProperty g "__HACOS_VSCODE_API__")
+            (Reflect/set g "__HACOS_VSCODE_API__" prev-api))))))
+
+  (defun xml-escape (text)
+    (-> (str (or text ""))
+        (js-call :replaceAll "&" "&amp;")
+        (js-call :replaceAll "<" "&lt;")
+        (js-call :replaceAll ">" "&gt;")
+        (js-call :replaceAll "\"" "&quot;")))
+
+  (defun build-content-types-xml ()
+    (str
+      "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+      "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\n"
+      "  <Default Extension=\".json\" ContentType=\"application/json\"/>\n"
+      "  <Default Extension=\".md\" ContentType=\"text/markdown\"/>\n"
+      "  <Default Extension=\".mjs\" ContentType=\"application/javascript\"/>\n"
+      "  <Default Extension=\".png\" ContentType=\"image/png\"/>\n"
+      "  <Default Extension=\".svg\" ContentType=\"image/svg+xml\"/>\n"
+      "  <Default Extension=\".vsixmanifest\" ContentType=\"text/xml\"/>\n"
+      "  <Override PartName=\"/extension/LICENSE\" ContentType=\"text/plain\"/>\n"
+      "</Types>\n"))
+
+  (defun build-vsix-manifest (pkg)
+    (let ((pub (xml-escape (get pkg :publisher)))
+          (name (xml-escape (get pkg :name)))
+          (ver (xml-escape (get pkg :version)))
+          (disp (xml-escape (get pkg :displayName)))
+          (desc (xml-escape (get pkg :description)))
+          (vsc (xml-escape (get (get pkg :engines) :vscode)))
+          (repo (xml-escape (get (get pkg :repository) :url))))
+      (str
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+        "<PackageManifest Version=\"2.0.0\" xmlns=\"http://schemas.microsoft.com/developer/vsx-schema/2011\" xmlns:d=\"http://schemas.microsoft.com/developer/vsx-schema-design/2011\">\n"
+        "  <Metadata>\n"
+        "    <Identity Language=\"en-US\" Id=\"" name "\" Version=\"" ver "\" Publisher=\"" pub "\"/>\n"
+        "    <DisplayName>" disp "</DisplayName>\n"
+        "    <Description xml:space=\"preserve\">" desc "</Description>\n"
+        "    <Icon>extension/" (xml-escape (get pkg :icon)) "</Icon>\n"
+        "    <License>extension/LICENSE</License>\n"
+        "  </Metadata>\n"
+        "  <Installation>\n"
+        "    <InstallationTarget Id=\"Microsoft.VisualStudio.Code\" Version=\"" vsc "\"/>\n"
+        "  </Installation>\n"
+        "  <Dependencies/>\n"
+        "  <Assets>\n"
+        "    <Asset Type=\"Microsoft.VisualStudio.Code.Manifest\" Path=\"extension/package.json\" Addressable=\"true\"/>\n"
+        "    <Asset Type=\"Microsoft.VisualStudio.Services.Content.Details\" Path=\"extension/README.md\" Addressable=\"true\"/>\n"
+        "    <Asset Type=\"Microsoft.VisualStudio.Services.Content.License\" Path=\"extension/LICENSE\" Addressable=\"true\"/>\n"
+        "    <Asset Type=\"Microsoft.VisualStudio.Services.Icons.Default\" Path=\"extension/" (xml-escape (get pkg :icon)) "\" Addressable=\"true\"/>\n"
+        "  </Assets>\n"
+        "  <Properties>\n"
+        "    <Property Id=\"Microsoft.VisualStudio.Services.Links.Source\" Value=\"" repo "\"/>\n"
+        "  </Properties>\n"
+        "</PackageManifest>\n")))
+
+  (defun package-vsix (root dist-dir)
+    (let* ((pid (get globalThis/process :pid))
+           (vsc-dir (join root "sdks/vscode"))
+           (pkg (JSON/parse (readFileSync (join vsc-dir "package.json") "utf8")))
+           (stage-dir (join root "ui" (str ".vscode-vsix-stage-" pid)))
+           (ext-dir (join stage-dir "extension"))
+           (ext-dist (join ext-dir "dist"))
+           (ext-imgs (join ext-dir "images"))
+           (vsix-path (join dist-dir "hacos.vsix")))
+      (rmSync vsix-path (js-object :force t))
+      (rmSync stage-dir (js-object :recursive t :force t))
+      (try
+        (mkdirSync ext-dist (js-object :recursive t))
+        (mkdirSync ext-imgs (js-object :recursive t))
+        (writeFileSync (join stage-dir "[Content_Types].xml") (build-content-types-xml) "utf8")
+        (writeFileSync (join stage-dir "extension.vsixmanifest") (build-vsix-manifest pkg) "utf8")
+        (copyFileSync (join vsc-dir "package.json") (join ext-dir "package.json"))
+        (copyFileSync (join vsc-dir "README.md") (join ext-dir "README.md"))
+        (copyFileSync (join root "LICENSE") (join ext-dir "LICENSE"))
+        (copyFileSync (join root "THIRD_PARTY_NOTICES.md") (join ext-dir "THIRD_PARTY_NOTICES.md"))
+        (copyFileSync (join dist-dir "extension.mjs") (join ext-dist "extension.mjs"))
+        (copyFileSync (join vsc-dir "images/icon.png") (join ext-imgs "icon.png"))
+        (copyFileSync (join vsc-dir "images/button-dark.svg") (join ext-imgs "button-dark.svg"))
+        (copyFileSync (join vsc-dir "images/button-light.svg") (join ext-imgs "button-light.svg"))
+        (let ((zip-res (js-call globalThis/Bun :spawnSync (js-array "zip" "-q" "-r" vsix-path ".") (js-object :cwd stage-dir))))
+          (when (not (= (get zip-res :exitCode) 0))
+            (throw (new globalThis/Error (str "zip vsix failed: " (js-call (get zip-res :stderr) :toString "utf8"))))))
+        (let* ((list-res (js-call globalThis/Bun :spawnSync (js-array "unzip" "-Z1" vsix-path)))
+               (listing (js-call (get list-res :stdout) :toString "utf8")))
+          (when (not (= (get list-res :exitCode) 0))
+            (throw (new globalThis/Error "unzip -Z1 verification failed on hacos.vsix")))
+          (js-call (js-array
+                     "extension.vsixmanifest"
+                     "[Content_Types].xml"
+                     "extension/package.json"
+                     "extension/LICENSE"
+                     "extension/THIRD_PARTY_NOTICES.md"
+                     "extension/dist/extension.mjs"
+                     "extension/images/icon.png"
+                     "extension/images/button-dark.svg"
+                     "extension/images/button-light.svg")
+            :forEach (lambda (req-entry)
+                       (when (not (js-call listing :includes req-entry))
+                         (throw (new globalThis/Error (str "hacos.vsix missing required entry: " req-entry)))))))
+        vsix-path
+        (finally
+          (rmSync stage-dir (js-object :recursive t :force t))))))
+
+  (defasync compile-vscode-extension (repo-root check-only do-package)
+    (let* ((root (or repo-root (find-repo-root undefined)))
+           (pid (get globalThis/process :pid))
+           (entry (join root "sdks/vscode/src/extension.eli"))
+           (src (readFileSync entry "utf8"))
+           (diags (or (js-call eli-compiler :lint_string src entry) (js-array)))
+           (errors (js-call diags :filter (lambda (d) (= (get d :severity) "error")))))
+      (when (> (js-length errors) 0)
+        (throw (new globalThis/Error (str "vscode extension lint errors: " (JSON/stringify errors)))))
+      (let* ((res (js-call eli-compiler :compile_string_with_source_map src entry))
+             (dist-dir (join root "sdks/vscode/dist"))
+             (stage-file (join root "ui" (str ".vscode-extension-entry-" pid ".mjs")))
+             (smoke-file (join root "ui" (str ".vscode-smoke-" pid ".mjs")))
+             (out-file (join dist-dir "extension.mjs")))
+        (writeFileSync stage-file (get res :javascript) "utf8")
+        (try
+          (let ((built (await (js-call globalThis/Bun :build
+                                (js-object
+                                  :entrypoints (js-array stage-file)
+                                  :target "node"
+                                  :format "esm"
+                                  :external (js-array "vscode")
+                                  :minify false)))))
+            (when (not (get built :success))
+              (throw (new globalThis/Error (str "vscode bundle failed: " (JSON/stringify (get built :logs))))))
+            (let ((bundled-code (await (js-call (aref (get built :outputs) 0) :text))))
+              (assert-bundled-code-clean bundled-code)
+              (if check-only
+                (do
+                  (writeFileSync smoke-file bundled-code "utf8")
+                  (await (smoke-activate-bundle smoke-file)))
+                (do
+                  (mkdirSync dist-dir (js-object :recursive t))
+                  (writeFileSync out-file bundled-code "utf8")
+                  (copyFileSync (join root "LICENSE") (join dist-dir "LICENSE"))
+                  (copyFileSync (join root "THIRD_PARTY_NOTICES.md") (join dist-dir "THIRD_PARTY_NOTICES.md"))
+                  (await (smoke-activate-bundle out-file))
+                  (when do-package
+                    (package-vsix root dist-dir))))
+              (js-object :ok t :bytes (js-length bundled-code) :checkOnly (not (not check-only)) :packaged (not (not do-package)))))
+          (finally
+            (rmSync stage-file (js-object :force t))
+            (rmSync smoke-file (js-object :force t)))))))
+
+  (defasync main (args)
+    (let* ((arr (or args (js-array)))
+           (check-only (js-call arr :includes "--check"))
+           (do-package (js-call arr :includes "--package"))
+           (res (await (compile-vscode-extension undefined check-only do-package))))
+      (console/log (str "OK vscode extension bundled & smoke-activated (" (get res :bytes) " bytes"
+                        (if check-only ", check-only" (if do-package ", packaged hacos.vsix" "")) ")"))))
+
+  (export compile-vscode-extension main))

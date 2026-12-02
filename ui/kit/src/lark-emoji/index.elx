@@ -1,0 +1,122 @@
+(module hacos.kit.lark_emoji.ui
+  (import "elide/core" signal on-cleanup)
+  (import "elide/dom" Show Portal)
+  (import "./motion.eli" with-lark-emoji-motion)
+  (import "./catalog.eli"
+    LARK_EMOJI_SVG_DATA_URLS
+    resolve-lark-emoji
+    resolve-emoji-visual
+    format-lark-emoji-tooltip)
+
+  (defconst SVG_DATA_PREFIX "data:image/svg+xml;utf8,")
+
+  (defun build-animated-svg (data-url mode respect-rm)
+    (if (not (js-call (str (or data-url "")) :startsWith SVG_DATA_PREFIX))
+      ""
+      (let ((raw (globalThis/decodeURIComponent (js-call data-url :slice (js-length SVG_DATA_PREFIX)))))
+        (with-lark-emoji-motion raw
+          (js-object :loop (= mode "hover") :respectReducedMotion (not (= respect-rm false)))))))
+
+  (defun LarkEmoji (props)
+    (let* ((token (lambda () (str (or (get props :token) ""))))
+           (skin (lambda () (or (get props :skinTone) "default")))
+           (size (lambda () (or (get props :size) 20)))
+           (mode (lambda () (or (get props :mode) "inline")))
+           (animate (lambda () (or (= (get props :animate) t) (= (funcall mode) "standalone") (= (funcall mode) "hover"))))
+           (visual (lambda () (resolve-emoji-visual (funcall token) (funcall skin))))
+           (tip (lambda () (format-lark-emoji-tooltip (funcall token)))))
+      <span
+        data-component="lark-emoji"
+        data-emoji-token={(funcall token)}
+        data-emoji-mode={(funcall mode)}
+        data-skin-tone={(funcall skin)}
+        title={(get (funcall tip) :label)}
+        style={(js-object
+                 :width (str (funcall size) "px")
+                 :height (str (funcall size) "px")
+                 :fontSize (str (Math/round (* (funcall size) 0.85)) "px"))}
+        class={(str "hacos-lark-emoji " (if (= (funcall mode) "standalone") "hacos-lark-emoji-standalone " "") (or (get props :class) ""))}
+      >
+        <Show
+          when={(not (nullish? (funcall visual)))}
+          fallback={<span class="hacos-emoji-glyph">{(or (get props :fallback) (funcall token))}</span>}
+        >
+          {(if (funcall animate)
+             <span
+               class="hacos-emoji-svg-stage"
+               innerHTML={(build-animated-svg (get (funcall visual) :dataUrl) (funcall mode) (get props :respectReducedMotion))}
+             />
+             <img
+               src={(get (funcall visual) :dataUrl)}
+               alt={(get (funcall tip) :label)}
+               width={(funcall size)}
+               height={(funcall size)}
+               class="hacos-emoji-img"
+             />)}
+        </Show>
+      </span>))
+
+  (defun create-lark-emoji-hover ()
+    (let* ((pair (signal nil))
+           (state (aref pair 0))
+           (set-state (aref pair 1))
+           (timer-id nil)
+           (clear-timer (lambda ()
+                          (when (not (nil? timer-id))
+                            (globalThis/clearTimeout timer-id)
+                            (setq timer-id nil))))
+           (hide (lambda ()
+                   (funcall clear-timer)
+                   (funcall set-state nil)))
+           (schedule-show (lambda (el token detail)
+                            (funcall clear-timer)
+                            (setq timer-id (globalThis/setTimeout
+                                             (lambda ()
+                                               (setq timer-id nil)
+                                               (let* ((rect (if (and el (= (value-type (get el :getBoundingClientRect)) "function"))
+                                                              (js-call el :getBoundingClientRect)
+                                                              (js-object :left 40 :top 120 :width 20 :bottom 140)))
+                                                      (info (format-lark-emoji-tooltip token)))
+                                                 (funcall set-state
+                                                          (js-object
+                                                            :token token
+                                                            :label (get info :label)
+                                                            :description (or detail (get info :description))
+                                                            :left (+ (or (get rect :left) 0) (/ (or (get rect :width) 20) 2))
+                                                            :top (if (< (or (get rect :top) 120) 96)
+                                                                   (+ (or (get rect :bottom) 140) 8)
+                                                                   (- (or (get rect :top) 120) 8))))))
+                                             90)))))
+      (on-cleanup clear-timer)
+      (js-object
+        :state state
+        :scheduleShow schedule-show
+        :hide hide
+        :Preview (lambda ()
+                   <Show when={(funcall state)}>
+                     <Portal>
+                       <div
+                         role="tooltip"
+                         data-testid="lark-emoji-tooltip"
+                         style={(js-object
+                                  :position "fixed"
+                                  :left (str (or (and (funcall state) (get (funcall state) :left)) 0) "px")
+                                  :top (str (or (and (funcall state) (get (funcall state) :top)) 0) "px")
+                                  :zIndex "9999")}
+                         class="hacos-emoji-hover-card"
+                       >
+                         <LarkEmoji token={(get (funcall state) :token)} size={64} mode="hover" animate={t} />
+                         <div class="hacos-emoji-hover-meta">
+                           <div class="font-medium">{(get (funcall state) :label)}</div>
+                           <div class="text-xs opacity-75">{(get (funcall state) :description)}</div>
+                         </div>
+                       </div>
+                     </Portal>
+                   </Show>))))
+
+  (defconst createLarkEmojiHover create-lark-emoji-hover)
+
+  (export
+    LarkEmoji
+    create-lark-emoji-hover createLarkEmojiHover
+    build-animated-svg))

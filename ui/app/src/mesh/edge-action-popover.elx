@@ -1,0 +1,37 @@
+(module hacos.app.mesh.edge_action_popover
+  (import "elide/dom" Show)
+
+  (defun EdgeActionPopover (props)
+    (let ((edge (lambda () (get props :edge))))
+      <Show when={(not (nullish? (funcall edge)))}>
+        <div
+          data-testid="mesh-edge-popover"
+          class="absolute z-30 rounded-xl border border-v2-border-border-muted bg-v2-background-bg-base p-3 shadow-lg text-xs flex flex-col gap-2 min-w-[220px]"
+          style={(js-object
+                   :left (str (or (get (funcall edge) :mx) 120) "px")
+                   :top (str (or (get (funcall edge) :my) 120) "px"))}
+        >
+          <div class="flex items-center justify-between gap-3">
+            <span class="font-medium">{(str "连线 · " (get (funcall edge) :kind))}</span>
+            <button
+              type="button"
+              class="text-v2-text-text-faint hover:text-v2-text-text-base"
+              onClick={(lambda (_ev) (funcall (get props :onClose)))}
+            >×</button>
+          </div>
+          <div class="text-[11px] text-v2-text-text-faint truncate">
+            {(str (get (funcall edge) :sourceNodeId) " → " (get (funcall edge) :targetNodeId))}
+          </div>
+          <div class="flex items-center gap-2 pt-1">
+            <button
+              type="button"
+              data-testid="mesh-edge-toggle-btn"
+              class="flex-1 rounded-lg border border-v2-border-border-muted px-2.5 py-1 font-medium hover:bg-v2-overlay-simple-overlay-hover"
+              onClick={(lambda (_ev)
+                          (funcall (get props :onToggle) (funcall edge) (not (get (funcall edge) :enabled))))}
+            >{(if (get (funcall edge) :enabled) "暂停连线" "启用连线")}</button>
+          </div>
+        </div>
+      </Show>))
+
+  (export EdgeActionPopover))

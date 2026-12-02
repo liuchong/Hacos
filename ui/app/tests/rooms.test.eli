@@ -1,0 +1,66 @@
+(module hacos.app.tests.rooms
+  (import "elide/dom" mount)
+  (import "../src/rooms/timeline.eli" coalesce-room-timeline)
+  (import "../src/rooms/rooms-screen.elx" RoomsScreenElx)
+
+  (defun make-container ()
+    (let ((el (js-call globalThis/document :createElement "div")))
+      (js-call (get globalThis/document :body) :appendChild el)
+      el))
+
+  (defun cleanup (handle el)
+    (when (and handle (= (value-type (get handle :dispose)) "function"))
+      (js-call handle :dispose))
+    (when (and el (= (value-type (get el :remove)) "function"))
+      (js-call el :remove)))
+
+  (defun runTests (ctx)
+    (let ((test-fn (get ctx :test))
+          (assert-true (get ctx :assertTrue))
+          (assert-eq (get ctx :assertEq)))
+
+      (funcall test-fn "ui/app coalesce-room-timeline merges active text_delta chunks and drops superseded deltas on assistant_final" (lambda ()
+        (let* ((evs1 (js-array
+                       (js-object :id "1" :seq 1 :turn_id "t1" :event_type "text_delta" :runner_kind "local" :payload (js-object :text "Hello "))
+                       (js-object :id "2" :seq 2 :turn_id "t1" :event_type "text_delta" :runner_kind "local" :payload (js-object :text "Hacos"))))
+               (out1 (coalesce-room-timeline evs1 "t1"))
+               (evs2 (js-call evs1 :concat (js-array (js-object :id "3" :seq 3 :turn_id "t1" :event_type "assistant_final" :runner_kind "local" :payload (js-object :text "Hello Hacos!")))))
+               (out2 (coalesce-room-timeline evs2 "t1")))
+          (funcall assert-eq (js-length out1) 1 "active deltas coalesced into 1 streaming row")
+          (funcall assert-eq (get (aref out1 0) :streamingText) "Hello Hacos" "coalesced text matches")
+          (funcall assert-eq (js-length out2) 1 "finalized turn replaces transient streaming row")
+          (funcall assert-eq (get (aref out2 0) :kind) "event" "final row is event"))))
+
+      (funcall test-fn "ui/app RoomsScreenElx renders Lark badge, DiffView patches, cross-machine approval, drawer and room creation" (lambda ()
+        (let* ((el (make-container))
+               (approvals (js-array))
+               (created (js-array))
+               (handle (mount
+                         (lambda ()
+                           (RoomsScreenElx
+                             (js-object
+                               :onResolveApproval (lambda (aid allow) (js-call approvals :push (js-object :id aid :allow allow)))
+                               :onCreateRoom (lambda (spec) (js-call created :push spec)))))
+                         el)))
+          (let ((root (js-call el :querySelector "[data-testid=\"rooms-screen\"]")))
+            (funcall assert-true (not (nullish? root)) "RoomsScreenElx mounted")
+            (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"room-bound-lark-badge\"]"))) "bound Lark badge rendered")
+            (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"room-patch-art-1\"] [data-component=\"diff-view\"]"))) "patch DiffView rendered")
+
+            (js-call (js-call el :querySelector "[data-testid=\"room-approve-appr-1\"]") :click)
+            (funcall assert-eq (js-length approvals) 1 "approval resolved")
+            (funcall assert-eq (get (aref approvals 0) :allow) t "approval allowed")
+
+            (js-call (js-call el :querySelector "[data-testid=\"room-drawer-toggle\"]") :click)
+            (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"room-drawer\"]"))) "RoomDrawer opened")
+
+            (js-call (js-call el :querySelector "[data-testid=\"rooms-new-btn\"]") :click)
+            (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"room-create-modal\"]"))) "RoomCreateModal opened")
+            (let ((title-inp (js-call el :querySelector "[data-testid=\"room-create-title\"]")))
+              (put title-inp :value "New Rust Room")
+              (js-call title-inp :dispatchEvent (new globalThis/Event "input" (js-object :bubbles t)))
+              (js-call (js-call el :querySelector "[data-testid=\"room-create-submit\"]") :click)
+              (funcall assert-eq (js-length created) 1 "room created via modal")))
+          (cleanup handle el))))))
+
+  (export runTests))

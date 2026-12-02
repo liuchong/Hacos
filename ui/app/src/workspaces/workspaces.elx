@@ -1,0 +1,44 @@
+(module hacos.app.workspaces
+  (import "elide/dom" For Show)
+
+  (defun WorkspacesView (props)
+    (let* ((store (get props :store))
+           (workspaces (lambda () (or (and store (funcall (get store :workspaces))) (js-array))))
+           (active-id (lambda () (and store (funcall (get store :activeWorkspaceId))))))
+      <div data-component="workspaces-view" class="hacos-subpage">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-semibold">工作区目录</h2>
+          <button
+            type="button"
+            class="hacos-btn hacos-btn-primary hacos-btn-xs"
+            onClick={(lambda (_ev) (when store (js-call (get store :router) :navigate "/new")))}
+          >+ 添加工作区</button>
+        </div>
+        <div class="flex flex-col gap-2">
+          <For each={workspaces} key={(lambda (w _i) (get w :id))}>
+            {(lambda (ws _i)
+              <div
+                data-workspace-id={(get (funcall ws) :id)}
+                data-workspace-kind={(get (funcall ws) :kind)}
+                class={(if (= (get (funcall ws) :id) (funcall active-id)) "hacos-card hacos-card-active" "hacos-card")}
+              >
+                <div class="flex items-center justify-between">
+                  <div>
+                    <div class="text-xs font-semibold">{(get (funcall ws) :name)}</div>
+                    <div class="text-xs font-mono opacity-70">{(get (funcall ws) :path)}</div>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="hacos-badge hacos-badge-default">{(if (= (get (funcall ws) :kind) "git") (str "Git · " (or (get (funcall ws) :branch) "main")) "普通文件夹")}</span>
+                    <button
+                      type="button"
+                      class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+                      onClick={(lambda (_ev) (when store (js-call store :setActiveWorkspaceId (get (funcall ws) :id))))}
+                    >{(if (= (get (funcall ws) :id) (funcall active-id)) "当前" "切换")}</button>
+                  </div>
+                </div>
+              </div>)}
+          </For>
+        </div>
+      </div>))
+
+  (export WorkspacesView))

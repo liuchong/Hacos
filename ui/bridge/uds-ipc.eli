@@ -1,0 +1,64 @@
+(module hacos.bridge.uds_ipc
+  (import "./client.eli" make-bridge-error)
+
+  (defconst UDS_CHANNELS
+    (js-object
+      :control "control"
+      :im "im"
+      :browser "browser"
+      :room "room"
+      :model "model"))
+
+  (defconst KNOWN_CHANNELS
+    (js-array "control" "im" "browser" "room" "model"))
+
+  (defun normalize-uds-channel (channel)
+    (let ((ch (str (or channel ""))))
+      (when (< (js-call KNOWN_CHANNELS :indexOf ch) 0)
+        (throw (make-bridge-error 400 "UNKNOWN_UDS_CHANNEL" (str "Unsupported UDS channel: " ch))))
+      ch))
+
+  (defun resolve-http-fallback-path (channel method)
+    (let ((m (str (or method "ping"))))
+      (cond
+        ((= channel "im") "/api/im/request")
+        ((= channel "room") "/api/rooms/rpc")
+        ((= channel "control") (str "/mesh/" m))
+        (t (str "/api/v1/uds/" channel)))))
+
+  (defun create-uds-bridge (opts)
+    (let* ((options (or opts (js-object)))
+           (transport (get options :transport))
+           (desktop-bridge (or (get options :desktopBridge)
+                               (let ((win (if (nullish? globalThis/window) undefined globalThis/window)))
+                                 (when win (get win :__HACOS_BRIDGE__)))))
+           (call-impl (async (channel method payload)
+                        (let ((ch (normalize-uds-channel channel))
+                              (m (str (or method "ping")))
+                              (body (or payload (js-object))))
+                          (if (and desktop-bridge (= (value-type (get desktop-bridge :udsCall)) "function"))
+                            (js-call desktop-bridge :udsCall ch m body)
+                            (do
+                              (when (not (and transport (= (value-type (get transport :request)) "function")))
+                                (throw (make-bridge-error 0 "NO_UDS_TRANSPORT" (str "No UDS or HTTP transport for channel " ch))))
+                              (js-call transport :request
+                                "POST"
+                                (resolve-http-fallback-path ch m)
+                                (js-object :channel ch :method m :payload body))))))))
+      (js-object
+        :channels UDS_CHANNELS
+        :available (lambda () (if (and desktop-bridge (= (value-type (get desktop-bridge :udsCall)) "function")) t false))
+        :call call-impl
+        :control (lambda (method payload) (funcall call-impl "control" method payload))
+        :im (lambda (method payload) (funcall call-impl "im" method payload))
+        :browser (lambda (method payload) (funcall call-impl "browser" method payload))
+        :room (lambda (method payload) (funcall call-impl "room" method payload))
+        :model (lambda (method payload) (funcall call-impl "model" method payload)))))
+
+  (defconst createUdsBridge create-uds-bridge)
+
+  (export
+    UDS_CHANNELS
+    normalize-uds-channel
+    resolve-http-fallback-path
+    create-uds-bridge createUdsBridge))

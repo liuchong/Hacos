@@ -1,0 +1,59 @@
+(module hacos.bridge.history
+  (import "elide/core" signal computed)
+
+  (defun create-history (initial-state opts)
+    (let* ((options (or opts (js-object)))
+           (max-depth (Math/max 1 (or (get options :maxDepth) 100)))
+           (snap-pair (signal (js-object
+                                :past (js-array)
+                                :present initial-state
+                                :future (js-array))))
+           (state (aref snap-pair 0))
+           (set-state (aref snap-pair 1))
+           (can-undo (computed (lambda () (> (js-length (get (funcall state) :past)) 0))))
+           (can-redo (computed (lambda () (> (js-length (get (funcall state) :future)) 0))))
+           (current (computed (lambda () (get (funcall state) :present)))))
+      (js-object
+        :current current
+        :canUndo can-undo
+        :canRedo can-redo
+        :push (lambda (next-val)
+                (let* ((cur (funcall state))
+                       (next-past (js-call (get cur :past) :concat (js-array (get cur :present))))
+                       (trimmed (if (> (js-length next-past) max-depth)
+                                  (js-call next-past :slice (- (js-length next-past) max-depth))
+                                  next-past)))
+                  (funcall set-state (js-object
+                                       :past trimmed
+                                       :present next-val
+                                       :future (js-array)))))
+        :undo (lambda ()
+                (let* ((cur (funcall state))
+                       (past (get cur :past)))
+                  (if (= (js-length past) 0)
+                    false
+                    (let* ((prev (aref past (- (js-length past) 1)))
+                           (rest-past (js-call past :slice 0 (- (js-length past) 1)))
+                           (next-future (js-call (js-array (get cur :present)) :concat (get cur :future))))
+                      (funcall set-state (js-object :past rest-past :present prev :future next-future))
+                      t))))
+        :redo (lambda ()
+                (let* ((cur (funcall state))
+                       (future (get cur :future)))
+                  (if (= (js-length future) 0)
+                    false
+                    (let* ((next (aref future 0))
+                           (rest-future (js-call future :slice 1))
+                           (next-past (js-call (get cur :past) :concat (js-array (get cur :present)))))
+                      (funcall set-state (js-object :past next-past :present next :future rest-future))
+                      t))))
+        :clear (lambda (reset-val)
+                 (funcall set-state (js-object
+                                      :past (js-array)
+                                      :present (if (nullish? reset-val) initial-state reset-val)
+                                      :future (js-array)))))))
+
+  (defconst createHistory create-history)
+
+  (export
+    create-history createHistory))

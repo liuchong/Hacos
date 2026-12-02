@@ -1,0 +1,283 @@
+(module hacos.app.rooms.chat_view
+  (import "elide/core" effect)
+  (import "elide/dom" Show For)
+  (import "../../../kit/src/diff.elx" DiffView)
+
+  (defun call-opt0 (fn)
+    (when (= (value-type fn) "function")
+      (funcall fn)))
+
+  (defun call-opt2 (fn a b)
+    (when (= (value-type fn) "function")
+      (funcall fn a b)))
+
+  (defun format-room-time (ts)
+    (try
+      (js-call (new globalThis/Date ts) :toLocaleTimeString (js-array) (js-object :hour "2-digit" :minute "2-digit"))
+      (catch _err "")))
+
+  (defun avatar-initial (name)
+    (let ((trimmed (js-call (str (or name "")) :trim)))
+      (if (= (js-length trimmed) 0)
+        "?"
+        (js-call (or (aref (Array/from trimmed) 0) "?") :toUpperCase))))
+
+  (defun approval-status-label (s)
+    (cond
+      ((= s "approved") "已允许")
+      ((= s "denied") "已拒绝")
+      ((= s "expired") "已超时")
+      (t "等待目标电脑主人确认...")))
+
+  (defun approval-by-id (room-obj appr-id)
+    (let ((list (or (and room-obj (get room-obj :pending_approvals)) (js-array)))
+          (i 0)
+          (n (js-length (or (and room-obj (get room-obj :pending_approvals)) (js-array))))
+          (found nil))
+      (while (and (< i n) (nullish? found))
+        (let ((item (aref list i)))
+          (when (= (get item :approval_id) appr-id)
+            (setq found item)))
+        (setq i (1+ i)))
+      found))
+
+  (defun RoomChatViewElx (props)
+    (let* ((room (lambda () (or (get props :room) (js-object))))
+           (timeline (lambda () (or (get props :timeline) (js-array))))
+           (drawer-open (lambda () (not (not (get props :drawerOpen)))))
+           (my-open-id (lambda () (get props :myOpenId)))
+           (runner (lambda () (or (get props :runner) "cloud")))
+           (selected-project (lambda () (or (get props :selectedProject) "")))
+           (selected-node-id (lambda () (or (get props :selectedNodeId) "")))
+           (send-error (lambda () (get props :sendError)))
+           (scroller-id (lambda () (str "room-chat-scroll-" (or (get (funcall room) :room_id) "default")))))
+      (effect
+        (lambda ()
+          (let ((_len (js-length (funcall timeline)))
+                (sid (funcall scroller-id)))
+            (when (= (value-type globalThis/requestAnimationFrame) "function")
+              (globalThis/requestAnimationFrame
+                (lambda ()
+                  (let ((el (and (not (nullish? globalThis/document))
+                                 (js-call globalThis/document :getElementById sid))))
+                    (when el
+                      (Reflect/set el "scrollTop" (get el :scrollHeight))))))))))
+
+      <div class="flex min-h-0 flex-1 flex-col">
+        <header
+          data-hacos-drag-region="true"
+          class="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-v2-border-border-muted px-4"
+        >
+          <div class="flex min-w-0 items-center gap-2">
+            <h2 class="truncate text-[14px] font-semibold text-v2-text-text-base">
+              {(or (get (funcall room) :title) "")}
+            </h2>
+            <Show when={(not (nullish? (get (funcall room) :bound_im)))}>
+              <span data-testid="room-bound-lark-badge" class="hacos-badge hacos-badge-accent">
+                {(str "关联 飞书"
+                      (if (get (get (funcall room) :bound_im) :threadId) "话题" "群聊")
+                      "（AI 消息独立同步）")}
+              </span>
+            </Show>
+          </div>
+
+          <div class="flex shrink-0 items-center gap-2">
+            <span class="text-[11px] text-v2-text-text-faint">
+              {(str (js-length (or (get (funcall room) :nodes) (js-array))) " 台机器在线")}
+            </span>
+            <button
+              type="button"
+              data-testid="room-drawer-toggle"
+              onClick={(lambda (_ev) (call-opt0 (get props :onToggleDrawer)))}
+              class={(if (funcall drawer-open) "hacos-btn hacos-btn-primary hacos-btn-xs" "hacos-btn hacos-btn-secondary hacos-btn-xs")}
+            >成员与授权</button>
+          </div>
+        </header>
+
+        <div id={(funcall scroller-id)} class="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
+          <For each={(funcall timeline)} key={(lambda (entry idx) (or (get entry :key) (str idx)))}>
+            {(lambda (entry _i)
+              (let* ((is-ev (lambda () (and (= (get (entry) :kind) "event") (not (nullish? (get (entry) :event))))))
+                     (ev (lambda () (or (get (entry) :event) (js-object))))
+                     (etype (lambda () (get (funcall ev) :event_type)))
+                     (payload (lambda () (or (get (funcall ev) :payload) (js-object)))))
+                <div class="contents">
+                  <Show when={(not (funcall is-ev))}>
+                    <div class="hacos-card text-[13px]">
+                      <div class="mb-1 flex items-center gap-2 text-[11px] text-v2-text-text-faint">
+                        <span class="hacos-badge hacos-badge-accent">
+                          {(if (= (get (entry) :runnerKind) "local")
+                            (str "本地 AI · " (or (get (entry) :modelLabel) "Hacos"))
+                            "云端 AI")}
+                        </span>
+                        <span>正在响应...</span>
+                      </div>
+                      <div class="whitespace-pre-wrap [overflow-wrap:anywhere] text-v2-text-text-base">
+                        {(or (get (entry) :streamingText) "")}
+                      </div>
+                    </div>
+                  </Show>
+
+                  <Show when={(and (funcall is-ev) (or (= (funcall etype) "user_message") (= (funcall etype) "steer_message")))}>
+                    <div class="flex items-start gap-2.5">
+                      <span class="hacos-im-avatar-pill">
+                        {(avatar-initial (or (get (funcall ev) :actor_name) (get (funcall ev) :actor_open_id)))}
+                      </span>
+                      <div class="min-w-0 flex-1">
+                        <div class="mb-0.5 flex items-center gap-2 text-[11px] text-v2-text-text-faint">
+                          <span class="font-medium text-v2-text-text-base">
+                            {(or (get (funcall ev) :actor_name) (get (funcall ev) :actor_open_id) "")}
+                          </span>
+                          <span>{(format-room-time (get (funcall ev) :created_at))}</span>
+                          <Show when={(and (= (value-type (get (funcall payload) :project_key)) "string")
+                                           (> (js-length (get (funcall payload) :project_key)) 0))}>
+                            <span class="hacos-badge font-mono">{(str (get (funcall payload) :project_key))}</span>
+                          </Show>
+                        </div>
+                        <div class="hacos-msg-card text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]">
+                          {(str (or (get (funcall payload) :text) ""))}
+                        </div>
+                      </div>
+                    </div>
+                  </Show>
+
+                  <Show when={(and (funcall is-ev) (= (funcall etype) "assistant_final"))}>
+                    <div class="hacos-card text-[13px]">
+                      <div class="mb-1 flex items-center justify-between gap-2 text-[11px] text-v2-text-text-faint">
+                        <span class="hacos-badge hacos-badge-accent">
+                          {(if (= (get (funcall ev) :runner_kind) "local")
+                            (str "本地 AI · " (or (get (funcall ev) :model_label) "Hacos") " · " (or (get (funcall ev) :actor_name) ""))
+                            (str "云端 AI · " (or (get (funcall ev) :model_label) "Hacos Cloud")))}
+                        </span>
+                        <span>{(format-room-time (get (funcall ev) :created_at))}</span>
+                      </div>
+                      <div class="whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere]">
+                        {(str (or (get (funcall payload) :text) ""))}
+                      </div>
+                    </div>
+                  </Show>
+
+                  <Show when={(and (funcall is-ev) (= (funcall etype) "tool_approval_requested"))}>
+                    {(let* ((appr-id (lambda () (str (or (get (funcall payload) :approval_id) ""))))
+                            (live-appr (lambda () (approval-by-id (funcall room) (funcall appr-id))))
+                            (status (lambda () (or (and (funcall live-appr) (get (funcall live-appr) :status))
+                                                   (get (funcall payload) :status)
+                                                   "pending")))
+                            (target-owner (lambda () (str (or (get (funcall payload) :target_open_id) ""))))
+                            (mine-to-approve (lambda () (and (= (funcall status) "pending")
+                                                             (= (funcall my-open-id) (funcall target-owner))))))
+                       <div data-testid={(str "room-approval-" (funcall appr-id))} class="hacos-tool-card hacos-tool-card-attention text-[12px]">
+                         <div class="font-medium">
+                           {(str "跨机操作确认 · " (or (get (funcall payload) :tool_name) ""))}
+                         </div>
+                         <div class="mt-0.5 text-[11px] opacity-75">
+                           {(str (or (get (funcall payload) :requester_name) "") " 请求在你的设备执行：" (or (get (funcall payload) :summary) ""))}
+                         </div>
+                         <div class="mt-2 flex items-center gap-2">
+                           <Show when={(funcall mine-to-approve)}>
+                             <button
+                               type="button"
+                               data-testid={(str "room-approve-" (funcall appr-id))}
+                               onClick={(lambda (_ev) (call-opt2 (get props :onResolveApproval) (funcall appr-id) t))}
+                               class="hacos-btn hacos-btn-primary hacos-btn-xs"
+                             >允许本次执行</button>
+                             <button
+                               type="button"
+                               data-testid={(str "room-deny-" (funcall appr-id))}
+                               onClick={(lambda (_ev) (call-opt2 (get props :onResolveApproval) (funcall appr-id) false))}
+                               class="hacos-btn hacos-btn-danger hacos-btn-xs"
+                             >拒绝</button>
+                           </Show>
+                           <Show when={(not (funcall mine-to-approve))}>
+                             <span class="text-[11px] opacity-75">
+                               {(str "状态：" (approval-status-label (funcall status)))}
+                             </span>
+                           </Show>
+                         </div>
+                       </div>)}
+                  </Show>
+
+                  <Show when={(and (funcall is-ev) (or (= (funcall etype) "patch_published") (= (funcall etype) "patch_applied")))}>
+                    <div data-testid={(str "room-patch-" (or (get (funcall payload) :artifact_id) ""))} class="hacos-card flex flex-col gap-2 text-[11px]">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="font-medium text-v2-text-text-accent">
+                          {(str (if (= (funcall etype) "patch_published") "已发布共享补丁" "已应用共享补丁")
+                                "：" (or (get (funcall payload) :project_key) "")
+                                " (" (or (get (funcall payload) :artifact_id) "") ")")}
+                        </span>
+                      </div>
+                      <Show when={(or (get (funcall payload) :diff) (get (funcall payload) :patch))}>
+                        <DiffView
+                          patch={(or (get (funcall payload) :diff) (get (funcall payload) :patch))}
+                          filename={(or (get (funcall payload) :filename) (get (funcall payload) :project_key) "shared.patch")}
+                        />
+                      </Show>
+                    </div>
+                  </Show>
+
+                  <Show when={(and (funcall is-ev) (= (funcall etype) "turn_failed"))}>
+                    <div class="hacos-error-banner text-[12px]">
+                      {(str "执行失败：" (or (get (funcall payload) :error) "未知错误"))}
+                    </div>
+                  </Show>
+                </div>))}
+          </For>
+        </div>
+
+        <div class="shrink-0 border-t border-v2-border-border-muted px-3.5 pt-2.5 pb-2.5">
+          <Show when={(not (nullish? (funcall send-error)))}>
+            <div class="mb-1.5 text-[11px] text-v2-state-fg-danger">{(funcall send-error)}</div>
+          </Show>
+
+          <div class="mb-2 flex flex-wrap items-center gap-2 text-[11px]">
+            <div class="inline-flex rounded-lg border border-v2-border-border-muted bg-v2-background-bg-layer-01 p-0.5">
+              <button
+                type="button"
+                onClick={(lambda (_ev)
+                           (let ((cb (get props :onSelectRunner)))
+                             (when (= (value-type cb) "function") (funcall cb "cloud"))))}
+                class={(if (= (funcall runner) "cloud") "hacos-btn hacos-btn-primary hacos-btn-xs" "hacos-btn hacos-btn-ghost hacos-btn-xs")}
+              >云端 AI</button>
+              <button
+                type="button"
+                onClick={(lambda (_ev)
+                           (let ((cb (get props :onSelectRunner)))
+                             (when (= (value-type cb) "function") (funcall cb "local"))))}
+                class={(if (= (funcall runner) "local") "hacos-btn hacos-btn-primary hacos-btn-xs" "hacos-btn hacos-btn-ghost hacos-btn-xs")}
+              >本机模型</button>
+            </div>
+
+            <Show when={(> (js-length (or (get (funcall room) :projects) (js-array))) 0)}>
+              <select
+                value={(funcall selected-project)}
+                onChange={(lambda (ev)
+                            (let ((cb (get props :onSelectProject)))
+                              (when (= (value-type cb) "function") (funcall cb (get (get ev :target) :value)))))}
+                class="hacos-select-native font-mono text-[11px]"
+              >
+                <For each={(or (get (funcall room) :projects) (js-array))} key={(lambda (p _i) (get p :project_key))}>
+                  {(lambda (p _i) <option value={(get (p) :project_key)}>{(get (p) :project_key)}</option>)}
+                </For>
+              </select>
+            </Show>
+
+            <select
+              value={(funcall selected-node-id)}
+              onChange={(lambda (ev)
+                          (let ((cb (get props :onSelectNodeId)))
+                            (when (= (value-type cb) "function") (funcall cb (get (get ev :target) :value)))))}
+              class="hacos-select-native text-[11px]"
+            >
+              <option value="">自动选择执行电脑（优先本机）</option>
+              <For each={(or (get (funcall room) :nodes) (js-array))} key={(lambda (n _i) (get n :node_id))}>
+                {(lambda (n _i)
+                  <option value={(get (n) :node_id)}>
+                    {(str (or (get (n) :owner_name) "") " · " (or (get (n) :display_name) ""))}
+                  </option>)}
+              </For>
+            </select>
+          </div>
+        </div>
+      </div>))
+
+  (export RoomChatViewElx))

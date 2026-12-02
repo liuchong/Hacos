@@ -1,0 +1,134 @@
+(module hacos.reader.diagrams
+  (import "elide/core" signal)
+  (import "elide/dom" Show)
+  (import "../../kit/src/sanitize.eli" escape-html)
+
+  (defun parse-mermaid-graph (source)
+    (let* ((lines (js-call (str (or source "")) :split "\n"))
+           (nodes (new globalThis/Map))
+           (edges (js-array))
+           (ensure-node (lambda (id label)
+                          (let ((clean-id (js-call (str id) :trim)))
+                            (when (> (js-length clean-id) 0)
+                              (when (not (js-call nodes :has clean-id))
+                                (js-call nodes :set clean-id (js-object :id clean-id :label (or label clean-id)))))))))
+      (js-call lines :forEach (lambda (raw)
+        (let ((line (js-call raw :trim)))
+          (when (and (> (js-length line) 0)
+                     (not (js-call line :startsWith "%%"))
+                     (not (js-call line :startsWith "flowchart"))
+                     (not (js-call line :startsWith "graph"))
+                     (not (js-call line :startsWith "sequenceDiagram"))
+                     (not (js-call line :startsWith "stateDiagram")))
+            (let ((m (js-call line :match (new globalThis/RegExp "^([A-Za-z0-9_.-]+)(?:\\[\"([^\"]+)\"\\]|\\[([^\\]]+)\\])?\\s*(?:-+>|==+>|-.->|->>)\\s*(?:\\|([^|]+)\\|\\s*)?([A-Za-z0-9_.-]+)(?:\\[\"([^\"]+)\"\\]|\\[([^\\]]+)\\])?"))))
+              (if m
+                (let ((from-id (aref m 1))
+                      (from-lbl (or (aref m 2) (aref m 3) (aref m 1)))
+                      (edge-lbl (or (aref m 4) ""))
+                      (to-id (aref m 5))
+                      (to-lbl (or (aref m 6) (aref m 7) (aref m 5))))
+                  (funcall ensure-node from-id from-lbl)
+                  (funcall ensure-node to-id to-lbl)
+                  (js-call edges :push (js-object :from from-id :to to-id :label edge-lbl)))
+                (let ((nm (js-call line :match (new globalThis/RegExp "^([A-Za-z0-9_.-]+)(?:\\[\"([^\"]+)\"\\]|\\[([^\\]]+)\\])$"))))
+                  (when nm
+                    (funcall ensure-node (aref nm 1) (or (aref nm 2) (aref nm 3) (aref nm 1)))))))))))
+      (js-object :nodes (Array/from (js-call nodes :values)) :edges edges)))
+
+  (defun render-mermaid-svg (source)
+    (let* ((graph (parse-mermaid-graph source))
+           (nodes (get graph :nodes))
+           (edges (get graph :edges))
+           (pos-map (new globalThis/Map))
+           (node-w 148)
+           (node-h 40)
+           (gap 44)
+           (parts (js-array))
+           (i 0))
+      (while (< i (js-length nodes))
+        (let* ((n (aref nodes i))
+               (col (% i 3))
+               (row (Math/floor (/ i 3)))
+               (x (+ 24 (* col (+ node-w gap))))
+               (y (+ 24 (* row (+ node-h gap)))))
+          (js-call pos-map :set (get n :id) (js-object :x x :y y :cx (+ x (/ node-w 2)) :cy (+ y (/ node-h 2)))))
+        (setq i (+ i 1)))
+      (let* ((cols (Math/max 1 (Math/min 3 (js-length nodes))))
+             (rows (Math/max 1 (Math/ceil (/ (js-length nodes) 3))))
+             (svg-w (+ 48 (* cols node-w) (* (- cols 1) gap)))
+             (svg-h (+ 48 (* rows node-h) (* (- rows 1) gap))))
+        (js-call parts :push (str "<svg data-diagram=\"mermaid\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " svg-w " " svg-h "\" class=\"hacos-mermaid-svg\">"))
+        (js-call parts :push "<defs><marker id=\"mmd-arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"6\" markerHeight=\"6\" orient=\"auto\"><path d=\"M 0 1 L 10 5 L 0 9 z\" fill=\"currentColor\"/></marker></defs>")
+        (js-call edges :forEach (lambda (e)
+          (let ((a (js-call pos-map :get (get e :from)))
+                (b (js-call pos-map :get (get e :to))))
+            (when (and a b)
+              (js-call parts :push
+                       (str "<line x1=\"" (get a :cx) "\" y1=\"" (get a :cy) "\" x2=\"" (get b :cx) "\" y2=\"" (get b :cy) "\" stroke=\"var(--v2-border-border-strong)\" stroke-width=\"1.8\" marker-end=\"url(#mmd-arrow)\" />"))))))
+        (js-call nodes :forEach (lambda (n)
+          (let ((p (js-call pos-map :get (get n :id))))
+            (js-call parts :push
+                     (str "<g><rect x=\"" (get p :x) "\" y=\"" (get p :y) "\" width=\"" node-w "\" height=\"" node-h "\" rx=\"8\" fill=\"var(--v2-background-bg-layer-02)\" stroke=\"var(--hacos-accent)\" stroke-width=\"1.5\" />"
+                          "<text x=\"" (get p :cx) "\" y=\"" (+ (get p :cy) 4) "\" text-anchor=\"middle\" font-size=\"12\" fill=\"var(--v2-text-text-base)\">" (escape-html (get n :label)) "</text></g>")))))
+        (js-call parts :push "</svg>")
+        (js-call parts :join ""))))
+
+  (defun render-latex-html (tex)
+    (let ((s (escape-html (js-call (str (or tex "")) :trim))))
+      (-> s
+        (js-call :replace (new globalThis/RegExp "\\\\frac\\{([^}]+)\\}\\{([^}]+)\\}" "g")
+                 "<span class=\"hacos-math-frac\"><span class=\"hacos-math-num\">$1</span><span class=\"hacos-math-den\">$2</span></span>")
+        (js-call :replace (new globalThis/RegExp "\\\\sqrt\\{([^}]+)\\}" "g")
+                 "<span class=\"hacos-math-sqrt\">√(<span class=\"hacos-math-rad\">$1</span>)</span>")
+        (js-call :replace (new globalThis/RegExp "\\\\alpha\\b" "g") "α")
+        (js-call :replace (new globalThis/RegExp "\\\\beta\\b" "g") "β")
+        (js-call :replace (new globalThis/RegExp "\\\\gamma\\b" "g") "γ")
+        (js-call :replace (new globalThis/RegExp "\\\\lambda\\b" "g") "λ")
+        (js-call :replace (new globalThis/RegExp "\\\\pi\\b" "g") "π")
+        (js-call :replace (new globalThis/RegExp "\\\\Sigma\\b" "g") "Σ")
+        (js-call :replace (new globalThis/RegExp "\\\\sum\\b" "g") "∑")
+        (js-call :replace (new globalThis/RegExp "\\\\int\\b" "g") "∫")
+        (js-call :replace (new globalThis/RegExp "\\\\times\\b" "g") "×")
+        (js-call :replace (new globalThis/RegExp "\\\\leq\\b" "g") "≤")
+        (js-call :replace (new globalThis/RegExp "\\\\geq\\b" "g") "≥")
+        (js-call :replace (new globalThis/RegExp "\\\\neq\\b" "g") "≠")
+        (js-call :replace (new globalThis/RegExp "\\\\to\\b" "g") "→")
+        (js-call :replace (new globalThis/RegExp "\\^\\{([^}]+)\\}" "g") "<sup>$1</sup>")
+        (js-call :replace (new globalThis/RegExp "\\^([A-Za-z0-9])" "g") "<sup>$1</sup>")
+        (js-call :replace (new globalThis/RegExp "_\\{([^}]+)\\}" "g") "<sub>$1</sub>")
+        (js-call :replace (new globalThis/RegExp "_([A-Za-z0-9])" "g") "<sub>$1</sub>"))))
+
+  (defun MermaidView (props)
+    (let* ((raw-pair (signal false))
+           (show-raw (aref raw-pair 0))
+           (set-show-raw (aref raw-pair 1))
+           (src (lambda () (str (or (get props :source) "")))))
+      <div data-component="mermaid-view" class={(str "hacos-diagram-card " (or (get props :class) ""))}>
+        <div class="hacos-diagram-head">
+          <span class="text-xs font-medium">Mermaid 图表</span>
+          <button
+            type="button"
+            class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+            onClick={(lambda (_ev) (funcall set-show-raw (not (funcall show-raw))))}
+          >{(if (funcall show-raw) "查看图形" "查看源码")}</button>
+        </div>
+        <Show
+          when={(not (funcall show-raw))}
+          fallback={<pre class="hacos-md-pre"><code>{(funcall src)}</code></pre>}
+        >
+          <div class="hacos-mermaid-canvas" innerHTML={(render-mermaid-svg (funcall src))} />
+        </Show>
+      </div>))
+
+  (defun MathView (props)
+    (let ((display? (lambda () (not (= (get props :displayMode) false)))))
+      <div
+        data-component="math-view"
+        data-display={(if (funcall display?) "block" "inline")}
+        class={(str "hacos-math-view " (or (get props :class) ""))}
+        innerHTML={(render-latex-html (or (get props :tex) (get props :source) ""))}
+      />))
+
+  (export
+    parse-mermaid-graph render-mermaid-svg render-latex-html
+    MermaidView MathView))

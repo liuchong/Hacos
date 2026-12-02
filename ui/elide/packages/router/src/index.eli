@@ -1,0 +1,211 @@
+(module elide.router
+  (import "elide/core" signal computed create-context provide inject on-cleanup)
+  (import "elide/dom" Show make-props insert)
+
+  (defconst ROUTER_CTX (create-context nil))
+
+  (defun parse-query (search)
+    (let ((out (js-object))
+          (raw (if (and search (js-call search :startsWith "?")) (js-call search :slice 1) (or search ""))))
+      (when (> (js-length raw) 0)
+        (js-call (js-call raw :split "&") :forEach (lambda (pair)
+          (when (> (js-length pair) 0)
+            (let* ((eq-idx (js-call pair :indexOf "="))
+                   (k (if (>= eq-idx 0) (js-call pair :slice 0 eq-idx) pair))
+                   (v (if (>= eq-idx 0) (js-call pair :slice (+ eq-idx 1)) ""))
+                   (dk (try (globalThis/decodeURIComponent (js-call k :replace (new globalThis/RegExp "\\+" "g") " ")) (catch _e k)))
+                   (dv (try (globalThis/decodeURIComponent (js-call v :replace (new globalThis/RegExp "\\+" "g") " ")) (catch _e v))))
+              (put out dk dv))))))
+      out))
+
+  (defun split-url (raw-url)
+    (let* ((text (or raw-url "/"))
+           (hash-idx (js-call text :indexOf "#"))
+           (no-hash (if (>= hash-idx 0) (js-call text :slice 0 hash-idx) text))
+           (hash (if (>= hash-idx 0) (js-call text :slice hash-idx) ""))
+           (q-idx (js-call no-hash :indexOf "?"))
+           (path-part (if (>= q-idx 0) (js-call no-hash :slice 0 q-idx) no-hash))
+           (search (if (>= q-idx 0) (js-call no-hash :slice q-idx) "")))
+      (js-object
+        :pathname (if (js-call path-part :startsWith "/") path-part (str "/" path-part))
+        :search search
+        :hash hash
+        :full (str (if (js-call path-part :startsWith "/") path-part (str "/" path-part)) search hash))))
+
+  (defun split-segments (path)
+    (js-call (js-call (or path "/") :split "/") :filter (lambda (seg) (> (js-length seg) 0))))
+
+  (defun match-route (pattern pathname)
+    (let* ((p-segs (split-segments pattern))
+           (u-segs (split-segments pathname))
+           (params (js-object))
+           (matched t)
+           (pi 0)
+           (ui 0))
+      (while (and matched (< pi (js-length p-segs)))
+        (let ((p (aref p-segs pi)))
+          (cond
+            ((js-call p :startsWith "*")
+              (let ((key (if (> (js-length p) 1) (js-call p :slice 1) "rest"))
+                    (rest-val (js-call (js-call u-segs :slice ui) :join "/")))
+                (put params key rest-val)
+                (setq ui (js-length u-segs))
+                (setq pi (js-length p-segs))))
+            ((>= ui (js-length u-segs))
+              (setq matched false))
+            ((js-call p :startsWith ":")
+              (put params (js-call p :slice 1) (aref u-segs ui))
+              (setq pi (+ pi 1))
+              (setq ui (+ ui 1)))
+            ((= p (aref u-segs ui))
+              (setq pi (+ pi 1))
+              (setq ui (+ ui 1)))
+            (t (setq matched false)))))
+      (when (and matched (= ui (js-length u-segs)))
+        (js-object :matched t :params params))))
+
+  (defun parse-deep-link (raw-url)
+    (let ((text (str (or raw-url ""))))
+      (if (not (js-call text :startsWith "hacos://"))
+        nil
+        (let* ((body (js-call text :slice 8))
+               (q-idx (js-call body :indexOf "?"))
+               (path-part (if (>= q-idx 0) (js-call body :slice 0 q-idx) body))
+               (search (if (>= q-idx 0) (js-call body :slice q-idx) ""))
+               (query (parse-query search))
+               (segs (split-segments path-part))
+               (head (aref segs 0)))
+          (cond
+            ((= head "session")
+              (js-object :kind "session" :route (str "/sessions/" (or (aref segs 1) "") search) :params (js-object :id (or (aref segs 1) "")) :query query))
+            ((= head "im")
+              (let ((ch (or (aref segs 1) "lark"))
+                    (cid (or (aref segs 2) "")))
+                (js-object :kind "im" :route (str "/im/" ch "/" cid search) :params (js-object :channel ch :conversationId cid) :query query)))
+            ((= head "pair")
+              (js-object :kind "pair" :route (str "/pair" search) :params (js-object) :query query))
+            ((= head "approval")
+              (js-object :kind "approval" :route (str "/approvals/" (or (aref segs 1) "") search) :params (js-object :id (or (aref segs 1) "")) :query query))
+            ((= head "share")
+              (js-object :kind "share" :route (str "/share" search) :params (js-object) :query query))
+            (t
+              (js-object :kind "unknown" :route (str "/" path-part search) :params (js-object) :query query)))))))
+
+  (defun create-router (opts)
+    (let* ((options (or opts (js-object)))
+           (mode (or (get options :mode) "memory"))
+           (initial (or (get options :initial) "/"))
+           (loc-pair (signal (split-url initial)))
+           (loc (aref loc-pair 0))
+           (set-loc (aref loc-pair 1))
+           (guards (js-array))
+           (pathname (computed (lambda () (get (funcall loc) :pathname))))
+           (search (computed (lambda () (get (funcall loc) :search))))
+           (query (computed (lambda () (parse-query (funcall search)))))
+           (can-activate (lambda (to from)
+                           (let ((allowed t))
+                             (js-call guards :forEach (lambda (g)
+                               (when (and allowed (= (funcall g to from) false))
+                                 (setq allowed false))))
+                             allowed)))
+           (navigate (lambda (to nav-opts)
+                       (let* ((next (split-url to))
+                              (prev (funcall loc))
+                              (replace-flag (and nav-opts (get nav-opts :replace)))
+                              (win (if (nullish? globalThis/window) undefined globalThis/window))
+                              (hist (when win (get win :history))))
+                         (when (funcall can-activate next prev)
+                           (funcall set-loc next)
+                           (when hist
+                             (if replace-flag
+                               (js-call hist :replaceState nil "" (get next :full))
+                               (js-call hist :pushState nil "" (get next :full))))))))
+           (before-each (lambda (guard-fn)
+                          (js-call guards :push guard-fn)
+                          (lambda ()
+                            (let ((idx (js-call guards :indexOf guard-fn)))
+                              (when (>= idx 0) (js-call guards :splice idx 1))))))
+           (back (lambda ()
+                   (let* ((win (if (nullish? globalThis/window) undefined globalThis/window))
+                          (hist (when win (get win :history))))
+                     (when hist
+                       (js-call hist :back))))))
+
+      (when (and (= mode "browser") (not (nullish? globalThis/window)))
+        (let ((on-pop (lambda ()
+                        (let* ((win-loc (get globalThis/window :location))
+                               (cur-path (str (or (and win-loc (get win-loc :pathname)) "/")
+                                              (or (and win-loc (get win-loc :search)) "")
+                                              (or (and win-loc (get win-loc :hash)) ""))))
+                          (funcall set-loc (split-url cur-path))))))
+          (js-call globalThis/window :addEventListener "popstate" on-pop)
+          (on-cleanup (lambda () (js-call globalThis/window :removeEventListener "popstate" on-pop)))))
+
+      (js-object
+        :mode mode
+        :location loc
+        :pathname pathname
+        :search search
+        :query query
+        :navigate navigate
+        :replace (lambda (to) (funcall navigate to (js-object :replace t)))
+        :back back
+        :beforeEach before-each
+        :match (lambda (pattern) (match-route pattern (funcall pathname))))))
+
+  (defun RouterProvider (props)
+    (provide ROUTER_CTX (get props :router)
+      (lambda ()
+        (let ((ch (get props :children)))
+          (if (= (value-type ch) "function") (funcall ch) ch)))))
+
+  (defun use-router ()
+    (inject ROUTER_CTX))
+
+  (defun Route (props)
+    (let* ((router (use-router))
+           (pat (or (get props :path) "/"))
+           (matched (computed (lambda ()
+                                (if (nullish? router)
+                                  nil
+                                  (match-route pat (funcall (get router :pathname))))))))
+      (Show (make-props
+              (js-array
+                (js-array "when" (lambda () (not (nullish? (funcall matched)))) t)
+                (js-array "children"
+                          (lambda ()
+                            (let ((render-fn (or (get props :component) (get props :children))))
+                              (if (= (value-type render-fn) "function")
+                                (funcall render-fn (get (funcall matched) :params))
+                                render-fn)))
+                          false))))))
+
+  (defun Link (props)
+    (let* ((router (use-router))
+           (href (or (get props :href) "/"))
+           (el (js-call globalThis/document :createElement "a")))
+      (js-call el :setAttribute "href" href)
+      (when (get props :class) (js-call el :setAttribute "class" (get props :class)))
+      (js-call el :addEventListener "click" (lambda (ev)
+        (js-call ev :preventDefault)
+        (when router
+          (js-call router :navigate href (js-object :replace (get props :replace))))))
+      (insert el (get props :children))
+      el))
+
+  (defconst parseQuery parse-query)
+  (defconst matchRoute match-route)
+  (defconst parseDeepLink parse-deep-link)
+  (defconst createRouter create-router)
+  (defconst useRouter use-router)
+
+  (export
+    parse-query parseQuery
+    split-url
+    match-route matchRoute
+    parse-deep-link parseDeepLink
+    create-router createRouter
+    RouterProvider
+    use-router useRouter
+    Route
+    Link))

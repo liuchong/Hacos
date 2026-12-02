@@ -1,0 +1,243 @@
+(module hacos.app.rooms.invite_modal
+  (import "elide/core" signal effect)
+  (import "elide/dom" Show For)
+
+  (defun call-opt0 (fn)
+    (when (= (value-type fn) "function")
+      (funcall fn)))
+
+  (defun call-opt1 (fn arg)
+    (when (= (value-type fn) "function")
+      (funcall fn arg)))
+
+  (defun clone-with-key (obj key val)
+    (let ((next (Object/assign (js-object) (or obj (js-object)))))
+      (Reflect/set next key val)
+      next))
+
+  (defun format-error (err)
+    (if (and (not (nullish? err)) (get err :message))
+      (get err :message)
+      (str err)))
+
+  (defun pick-dir-for-project (pick-fn project-key project-dirs set-project-dirs)
+    (when (= (value-type pick-fn) "function")
+      (js-call
+        (Promise/resolve (funcall pick-fn project-key))
+        :then (lambda (dir)
+                (when (and (= (value-type dir) "string") (> (js-length (js-call dir :trim)) 0))
+                  (funcall set-project-dirs (clone-with-key (funcall project-dirs) project-key (js-call dir :trim))))))))
+
+  (defun submit-accept (target submitting set-submitting set-err auth-mode remote-read remote-write project-dirs local-projects accept-fn)
+    (let ((item (funcall target)))
+      (when (and item (not (funcall submitting)) (= (value-type accept-fn) "function"))
+        (funcall set-submitting t)
+        (funcall set-err nil)
+        (let* ((dirs (funcall project-dirs))
+               (mode (funcall auth-mode))
+               (authorized (if (= mode "inherit_local")
+                             (Object/keys (Object/assign (js-object) (funcall local-projects) dirs))
+                             (Object/keys dirs))))
+          (js-call
+            (js-call
+              (Promise/resolve
+                (funcall accept-fn
+                         (get item :inviteToken)
+                         (js-object
+                           :authMode mode
+                           :remoteRead (funcall remote-read)
+                           :remoteWrite (funcall remote-write)
+                           :projectDirs dirs
+                           :authorizedProjects authorized)))
+              :catch (lambda (err)
+                       (funcall set-err (format-error err))))
+            :finally (lambda () (funcall set-submitting false)))))))
+
+  (defun RoomInviteModalElx (props)
+    (let* ((target (lambda () (get props :target)))
+           (local-projects (lambda () (or (get props :localProjects) (js-object))))
+           (auth-pair (signal "scoped"))
+           (auth-mode (aref auth-pair 0))
+           (set-auth-mode (aref auth-pair 1))
+           (read-pair (signal "allow"))
+           (remote-read (aref read-pair 0))
+           (set-remote-read (aref read-pair 1))
+           (write-pair (signal "ask"))
+           (remote-write (aref write-pair 0))
+           (set-remote-write (aref write-pair 1))
+           (dirs-pair (signal (js-object)))
+           (project-dirs (aref dirs-pair 0))
+           (set-project-dirs (aref dirs-pair 1))
+           (sub-pair (signal false))
+           (submitting (aref sub-pair 0))
+           (set-submitting (aref sub-pair 1))
+           (err-pair (signal nil))
+           (err-msg (aref err-pair 0))
+           (set-err-msg (aref err-pair 1))
+           (last-token nil))
+
+      (effect
+        (lambda ()
+          (let* ((item (funcall target))
+                 (tok (and item (get item :inviteToken))))
+            (when (and tok (not (= tok last-token)))
+              (setq last-token tok)
+              (funcall set-auth-mode "scoped")
+              (funcall set-remote-read "allow")
+              (funcall set-remote-write "ask")
+              (funcall set-project-dirs (js-object))
+              (funcall set-err-msg nil))
+            (when (not item)
+              (setq last-token nil)))))
+
+      (let ((item-projects (lambda ()
+                             (let ((item (funcall target)))
+                               (or (and item (get item :projects)) (js-array)))))
+            (dir-hint (lambda (pk)
+                        (let ((chosen (aref (funcall project-dirs) pk))
+                              (inherited (aref (funcall local-projects) pk)))
+                          (if chosen
+                            chosen
+                            (if (and (= (funcall auth-mode) "inherit_local") inherited)
+                              (str "继承：" inherited)
+                              "未绑定本地目录（不从此电脑执行该项目）"))))))
+        <Show when={(not (nullish? (funcall target)))}>
+          <div
+            data-testid="room-invite-modal"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-[#000000]/45 p-4"
+          >
+            <div class="w-full max-w-[520px] rounded-2xl border border-v2-border-border-base bg-v2-background-bg-layer-01 p-5 shadow-xl">
+              <div class="flex items-start justify-between gap-3">
+                <div>
+                  <div class="text-[11px] font-medium text-v2-text-text-accent">共享 AI 协作邀请</div>
+                  <h3 class="mt-0.5 text-[16px] font-semibold text-v2-text-text-base">
+                    {(or (and (funcall target) (get (funcall target) :title)) "")}
+                  </h3>
+                  <p class="mt-0.5 text-[12px] text-v2-text-text-muted">
+                    {(str "发起人：" (or (and (funcall target) (get (funcall target) :inviterName)) "") " · 加入前请配置你本机参与该任务的授权策略")}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={(lambda (_ev) (call-opt0 (get props :onClose)))}
+                  class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+                >关闭</button>
+              </div>
+
+              <div class="mt-4 space-y-3">
+                <div class="grid grid-cols-2 gap-2 text-[12px]">
+                  <button
+                    type="button"
+                    onClick={(lambda (_ev) (funcall set-auth-mode "scoped"))}
+                    class={(if (= (funcall auth-mode) "scoped") "hacos-card text-left" "hacos-setting-row text-left opacity-80")}
+                  >
+                    <div class="font-medium">独立授权目录（默认）</div>
+                    <div class="mt-0.5 text-[11px] opacity-75">仅开放指定项目目录，与个人授权隔离</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(lambda (_ev) (funcall set-auth-mode "inherit_local"))}
+                    class={(if (= (funcall auth-mode) "inherit_local") "hacos-card text-left" "hacos-setting-row text-left opacity-80")}
+                  >
+                    <div class="font-medium">继承本机已授权项目</div>
+                    <div class="mt-0.5 text-[11px] opacity-75">
+                      {(str "已配置 " (js-length (Object/keys (funcall local-projects))) " 项")}
+                    </div>
+                  </button>
+                </div>
+
+                <div class="rounded-xl border border-v2-border-border-muted bg-v2-background-bg-layer-02 p-3 text-[12px]">
+                  <div class="mb-2 font-medium text-v2-text-text-base">本机项目目录映射</div>
+                  <Show when={(= (js-length (funcall item-projects)) 0)}>
+                    <div class="text-[11px] text-v2-text-text-muted">
+                      该协作暂未预设项目，加入后可在右侧抽屉随时绑定本地目录。
+                    </div>
+                  </Show>
+                  <Show when={(> (js-length (funcall item-projects)) 0)}>
+                    <div class="space-y-2">
+                      <For each={(funcall item-projects)} key={(lambda (pk _i) pk)}>
+                        {(lambda (pk _i)
+                          <div class="flex items-center justify-between gap-2">
+                            <span class="hacos-badge font-mono">{(pk)}</span>
+                            <span class="min-w-0 flex-1 truncate text-[11px] text-v2-text-text-muted">
+                              {(funcall dir-hint (pk))}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(lambda (_ev)
+                                         (pick-dir-for-project
+                                           (get props :onPickDir)
+                                           (pk)
+                                           project-dirs
+                                           set-project-dirs))}
+                              class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+                            >选择目录</button>
+                          </div>)}
+                      </For>
+                    </div>
+                  </Show>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3 text-[12px]">
+                  <label class="flex flex-col gap-1">
+                    <span class="text-[11px] text-v2-text-text-muted">他人跨机只读文件</span>
+                    <select
+                      value={(funcall remote-read)}
+                      onChange={(lambda (ev) (funcall set-remote-read (get (get ev :target) :value)))}
+                      class="hacos-select-native"
+                    >
+                      <option value="allow" selected={(= (funcall remote-read) "allow")}>自动允许（推荐）</option>
+                      <option value="ask" selected={(= (funcall remote-read) "ask")}>每次需我确认</option>
+                    </select>
+                  </label>
+                  <label class="flex flex-col gap-1">
+                    <span class="text-[11px] text-v2-text-text-muted">他人跨机修改与命令</span>
+                    <select
+                      value={(funcall remote-write)}
+                      onChange={(lambda (ev) (funcall set-remote-write (get (get ev :target) :value)))}
+                      class="hacos-select-native"
+                    >
+                      <option value="ask" selected={(= (funcall remote-write) "ask")}>每次由我确认（推荐）</option>
+                      <option value="allow" selected={(= (funcall remote-write) "allow")}>自动允许</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+
+              <Show when={(not (nullish? (funcall err-msg)))}>
+                <div class="mt-3 text-[12px] text-v2-state-fg-danger">{(funcall err-msg)}</div>
+              </Show>
+
+              <div class="mt-5 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={(funcall submitting)}
+                  onClick={(lambda (_ev)
+                             (when (funcall target)
+                               (call-opt1 (get props :onDecline) (get (funcall target) :inviteToken))))}
+                  class="hacos-btn hacos-btn-ghost hacos-btn-sm"
+                >暂不加入</button>
+                <button
+                  type="button"
+                  data-testid="room-invite-accept-btn"
+                  disabled={(funcall submitting)}
+                  onClick={(lambda (_ev)
+                             (submit-accept
+                               target
+                               submitting
+                               set-submitting
+                               set-err-msg
+                               auth-mode
+                               remote-read
+                               remote-write
+                               project-dirs
+                               local-projects
+                               (get props :onAccept)))}
+                  class="hacos-btn hacos-btn-primary hacos-btn-sm"
+                >{(if (funcall submitting) "正在加入..." "加入协作")}</button>
+              </div>
+            </div>
+          </div>
+        </Show>)))
+
+  (export RoomInviteModalElx))

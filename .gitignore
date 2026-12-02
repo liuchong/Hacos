@@ -1,0 +1,46 @@
+# Build & package outputs
+target/
+node_modules/
+bun.lock
+dist/
+dist-mobile/
+dist-node/
+ui/dist/
+ui/dist-mobile/
+sdks/vscode/dist/
+out/
+.turbo/
+.x-cache/
+.vite/
+*.bun-build
+/result
+a.out
+
+# Mobile native builds
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/app/src/main/assets/public/
+mobile/android/local.properties
+mobile/ios/App/Pods/
+mobile/ios/App/App/public/
+mobile/ios/DerivedData/
+
+# OS, caches & editor junk
+.DS_Store
+*.swp
+*~
+.cache
+.direnv/
+logs/
+/artifacts/
+/_worktrees/
+.worktrees/
+
+# Local environment & secrets
+.env
+.env.*
+!.env.example
+*.sqlite-shm
+*.sqlite-wal
+/data/

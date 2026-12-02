@@ -1,0 +1,42 @@
+(module hacos.app.usage
+  (import "elide/dom" Show For)
+  (import "elide/overlay" Dialog)
+
+  (defun UsageDialogView (props)
+    (let* ((store (get props :store))
+           (open (lambda () (if store (funcall (get store :usageOpen)) (get props :open))))
+           (telemetry (lambda () (if store (funcall (get store :telemetry)) (js-object :totalTokens 0 :budgetTokens 128000))))
+           (rows (lambda ()
+                   (let ((t-val (funcall telemetry)))
+                     (js-array
+                       (js-object :layer "L0 System" :tokens (or (get t-val :l0System) 0))
+                       (js-object :layer "L1 Safety" :tokens (or (get t-val :l1Safety) 0))
+                       (js-object :layer "L2 Workspace" :tokens (or (get t-val :l2Workspace) 0))
+                       (js-object :layer "L3 Memory" :tokens (or (get t-val :l3Memory) 0))
+                       (js-object :layer "L4 History" :tokens (or (get t-val :l4History) 0))
+                       (js-object :layer "L5 Tools" :tokens (or (get t-val :l5Tools) 0)))))))
+      <Dialog
+        open={(funcall open)}
+        onClose={(lambda () (when store (js-call store :setUsageOpen false)))}
+      >
+        <div data-testid="usage-dialog" class="hacos-modal-card">
+          <div class="hacos-modal-head">
+            <h3 class="text-sm font-semibold">用量与上下文配额</h3>
+            <button type="button" class="hacos-btn hacos-btn-ghost hacos-btn-xs" onClick={(lambda (_ev) (when store (js-call store :setUsageOpen false)))}>关闭</button>
+          </div>
+          <div class="hacos-modal-body">
+            <div class="text-xs opacity-75 mb-2">
+              {(str "当前总消耗 " (or (get (funcall telemetry) :totalTokens) 0) " / " (or (get (funcall telemetry) :budgetTokens) 128000) " tokens")}
+            </div>
+            <For each={rows}>
+              {(lambda (row _i)
+                <div class="hacos-usage-row">
+                  <span>{(get (funcall row) :layer)}</span>
+                  <span class="font-mono">{(str (get (funcall row) :tokens) " tok")}</span>
+                </div>)}
+            </For>
+          </div>
+        </div>
+      </Dialog>))
+
+  (export UsageDialogView))

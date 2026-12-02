@@ -1,0 +1,17 @@
+# Sections
+
+| name | kind | required | additional |
+| --- | --- | --- | --- |
+| Collab | object | true | false |
+
+# Collab
+
+| name | type | required | enum | max_len |
+| --- | --- | --- | --- | --- |
+| mdp | string | true | 1.1 | 16 |
+| kind | string | true | presence, request, broadcast, process_share, handoff, ack | 32 |
+| ref | string | true | | 128 |
+| actor | string | true | | 128 |
+| state | string | true | idle, working, waiting_input, waiting_task, handed_off, offline, open, claimed, done, accepted, cancelled, pending, expired | 32 |
+| url | string | false | | 512 |
+| title | string | false | | 200 |

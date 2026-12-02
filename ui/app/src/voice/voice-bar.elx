@@ -1,0 +1,41 @@
+(module hacos.app.voice
+  (import "elide/core" signal)
+  (import "elide/dom" Show)
+  (import "../../../kit/src/icons.elx" Icon)
+
+  (defun VoiceBar (props)
+    (let* ((rec-pair (signal false))
+           (recording (aref rec-pair 0))
+           (set-recording (aref rec-pair 1))
+           (perm-pair (signal (or (get props :permission) "granted")))
+           (perm (aref perm-pair 0))
+           (set-perm (aref perm-pair 1)))
+      <div data-component="voice-bar" data-recording={(if (funcall recording) "true" "false")} class="hacos-voice-bar">
+        <button
+          type="button"
+          data-action="voice-toggle"
+          title={(if (funcall recording) "停止语音输入" "开始语音输入")}
+          aria-label="语音输入"
+          class={(if (funcall recording) "hacos-btn hacos-btn-primary hacos-btn-xs" "hacos-btn hacos-btn-ghost hacos-btn-xs")}
+          onClick={(lambda (_ev)
+                      (let ((next (not (funcall recording))))
+                        (funcall set-recording next)
+                        (when (= (value-type (get props :onToggle)) "function")
+                          (js-call props :onToggle next))
+                        (when (and next (= (value-type (get props :onTranscript)) "function"))
+                          nil)))}
+        >
+          <Icon name="mic" size={14} />
+          <span>{(if (funcall recording) "正在聆听..." "语音")}</span>
+        </button>
+        <Show when={(funcall recording)}>
+          <div class="hacos-audio-wave" aria-hidden="true">
+            <span class="hacos-wave-bar" /><span class="hacos-wave-bar" /><span class="hacos-wave-bar" />
+          </div>
+        </Show>
+        <Show when={(= (funcall perm) "denied")}>
+          <span class="text-xs text-red-500">麦克风权限未授权</span>
+        </Show>
+      </div>))
+
+  (export VoiceBar))

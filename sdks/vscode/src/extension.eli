@@ -1,0 +1,80 @@
+(module hacos.vscode.extension
+  (import "node:module" createRequire)
+  (defconst TERMINAL_NAME "hacos")
+
+  (defun resolve-vscode (explicit-api)
+    (or explicit-api
+        (when (not (nullish? globalThis/__HACOS_VSCODE_API__))
+          globalThis/__HACOS_VSCODE_API__)
+        (try
+          (let ((req (createRequire (js* "import.meta.url"))))
+            (funcall req "vscode"))
+          (catch _err nil))))
+
+  (defun format-active-file-ref (relative-path selection)
+    (when (and (= (value-type relative-path) "string") (> (js-length relative-path) 0))
+      (let ((base (str "@" relative-path)))
+        (if (or (nullish? selection) (get selection :isEmpty))
+          base
+          (let* ((start-line (+ (get (get selection :start) :line) 1))
+                 (end-line (+ (get (get selection :end) :line) 1)))
+            (if (= start-line end-line)
+              (str base "#" start-line)
+              (str base "#" start-line "-" end-line)))))))
+
+  (defun get-active-file (vscode-api)
+    (let* ((win (and vscode-api (get vscode-api :window)))
+           (ws (and vscode-api (get vscode-api :workspace)))
+           (editor (and win (get win :activeTextEditor))))
+      (when editor
+        (let* ((doc (get editor :document))
+               (uri (and doc (get doc :uri)))
+               (folder (and ws uri (js-call ws :getWorkspaceFolder uri))))
+          (when folder
+            (format-active-file-ref (js-call ws :asRelativePath uri) (get editor :selection)))))))
+
+  (defun open-terminal (vscode-api context)
+    (let* ((win (get vscode-api :window))
+           (uri-mod (get vscode-api :Uri))
+           (view-col (or (and (get vscode-api :ViewColumn) (get (get vscode-api :ViewColumn) :Beside)) 2))
+           (terminal (js-call win :createTerminal
+                       (js-object
+                         :name TERMINAL_NAME
+                         :iconPath (js-object
+                                     :light (js-call uri-mod :file (js-call context :asAbsolutePath "images/button-dark.svg"))
+                                     :dark (js-call uri-mod :file (js-call context :asAbsolutePath "images/button-light.svg")))
+                         :location (js-object :viewColumn view-col :preserveFocus false)
+                         :env (js-object :HACOS_CALLER "vscode")))))
+      (js-call terminal :show)
+      (js-call terminal :sendText "hacos")
+      terminal))
+
+  (defun activate (context &optional explicit-api)
+    (let* ((vscode-api (resolve-vscode explicit-api))
+           (cmds (and vscode-api (get vscode-api :commands)))
+           (win (and vscode-api (get vscode-api :window))))
+      (when (and cmds win)
+        (let ((open-new-cmd (js-call cmds :registerCommand "hacos.openNewTerminal"
+                              (async () (await (open-terminal vscode-api context)))))
+              (open-cmd (js-call cmds :registerCommand "hacos.openTerminal"
+                          (async ()
+                            (let* ((terms (or (get win :terminals) (js-array)))
+                                   (existing (js-call terms :find (lambda (item) (= (get item :name) TERMINAL_NAME)))))
+                              (if existing
+                                (js-call existing :show)
+                                (await (open-terminal vscode-api context)))))))
+              (add-path-cmd (js-call cmds :registerCommand "hacos.addFilepathToTerminal"
+                              (async ()
+                                (let ((file-ref (get-active-file vscode-api))
+                                      (terminal (get win :activeTerminal)))
+                                  (when (and file-ref terminal (= (get terminal :name) TERMINAL_NAME))
+                                    (js-call terminal :sendText file-ref false)
+                                    (js-call terminal :show)))))))
+          (when (and context (get context :subscriptions))
+            (js-call (get context :subscriptions) :push open-new-cmd open-cmd add-path-cmd))
+          (js-object :commands (js-array "hacos.openNewTerminal" "hacos.openTerminal" "hacos.addFilepathToTerminal"))))))
+
+  (defun deactivate ()
+    nil)
+
+  (export TERMINAL_NAME format-active-file-ref get-active-file open-terminal activate deactivate))

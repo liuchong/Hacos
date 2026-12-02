@@ -1,0 +1,376 @@
+(module hacos.app.im.screen
+  (import "elide/core" signal)
+  (import "elide/dom" Show For)
+  (import "elide/virtual" VirtualList)
+  (import "./policy.eli"
+    compute-visible-unread-count
+    mark-conversation-local-read
+    toggle-conversation-mute
+    toggle-conversation-pin
+    create-im-optimistic-queue
+    enqueue-optimistic-message
+    ack-optimistic-message
+    fail-optimistic-message
+    retry-optimistic-message
+    rollback-optimistic-message)
+  (import "./message-content.elx" ImMessageContentElx)
+  (import "./composer.elx" ImComposerElx)
+  (import "./thread-pane.elx" ImThreadPaneElx)
+  (import "./inline-ai.elx" ImInlineAiCardElx)
+
+  (defconst DEFAULT_CONVERSATIONS
+    (js-array
+      (js-object
+        :channel "lark"
+        :conversationId "oc_hacos_dev"
+        :title "Hacos 研发协作群"
+        :unreadCount 2
+        :muted false
+        :pinned t
+        :lastPreview "守护进程与前端工作台已就绪。")
+      (js-object
+        :channel "lark"
+        :conversationId "oc_hacos_release"
+        :title "构建与发布频道"
+        :unreadCount 1
+        :muted false
+        :pinned false
+        :lastPreview "Nightly CI 全量验收通过。")))
+
+  (defconst DEFAULT_MESSAGES_MAP
+    (js-object
+      :oc_hacos_dev (js-array
+                      (js-object
+                        :id "im-1" :channel "lark" :kind "text" :author "架构助手" :isBot t :timeLabel "09:30"
+                        :text "工作台守护进程与前端路由状态正常。[DONE]"
+                        :threadReplyCount 1
+                        :reactions (js-array (js-object :code "THUMBSUP" :count 3 :reacted t)))
+                      (js-object
+                        :id "im-2" :channel "lark" :kind "text" :author "值班工程师" :timeLabel "09:32"
+                        :text "[THUMBSUP][APPLAUSE]"
+                        :docCard (js-object
+                                   :token "doc_arch_01" :docType "docx" :title "系统设计与架构说明"
+                                   :safeUrl "" :displayUrl "docs/design/01-architecture-and-runtime.md" :canPreview false)))
+      :oc_hacos_release (js-array
+                          (js-object
+                            :id "im-3" :channel "lark" :kind "markdown" :author "Release Bot" :isBot t :timeLabel "10:05"
+                            :text "## Nightly 验收\n- Cargo Clippy 零警告\n- Eliscript 组件单测全绿"))))
+
+  (defconst DEFAULT_MEMBERS
+    (js-array
+      (js-object :kind "all" :userId "all" :displayName "所有人" :subtitle "通知群内全体成员")
+      (js-object :kind "bot" :userId "bot_hacos" :displayName "Hacos Bot" :subtitle "本地研发协同助手")
+      (js-object :kind "human" :userId "u_lead" :displayName "项目维护者" :subtitle "Rust & Eliscript")))
+
+  (defun ImChatScreenElx (props)
+    (let* ((convs-pair (signal (or (get props :initialConversations) DEFAULT_CONVERSATIONS)))
+           (conversations (aref convs-pair 0))
+           (set-conversations (aref convs-pair 1))
+           (active-id-pair (signal (or (get props :initialConversationId)
+                                       (and (> (js-length (funcall conversations)) 0)
+                                            (get (aref (funcall conversations) 0) :conversationId))
+                                       "oc_hacos_dev")))
+           (active-conv-id (aref active-id-pair 0))
+           (set-active-conv-id (aref active-id-pair 1))
+           (msgs-map-pair (signal (or (get props :initialMessagesByConversation) DEFAULT_MESSAGES_MAP)))
+           (msgs-by-conv (aref msgs-map-pair 0))
+           (set-msgs-by-conv (aref msgs-map-pair 1))
+           (query-pair (signal ""))
+           (search-query (aref query-pair 0))
+           (set-search-query (aref query-pair 1))
+           (queue-pair (signal (create-im-optimistic-queue (get props :initialQueue))))
+           (queue (aref queue-pair 0))
+           (set-queue (aref queue-pair 1))
+           (thread-msg-pair (signal nil))
+           (active-thread-root (aref thread-msg-pair 0))
+           (set-active-thread-root (aref thread-msg-pair 1))
+           (threads-pair (signal (or (get props :initialThreadReplies) (js-object))))
+           (thread-replies-map (aref threads-pair 0))
+           (set-thread-replies-map (aref threads-pair 1))
+           (thread-unread-pair (signal (or (get props :initialThreadUnread) 0)))
+           (thread-unread (aref thread-unread-pair 0))
+           (set-thread-unread (aref thread-unread-pair 1))
+           (ai-open-pair (signal (not (not (get props :initialInlineAiOpen)))))
+           (inline-ai-open (aref ai-open-pair 0))
+           (set-inline-ai-open (aref ai-open-pair 1))
+           (quotes-pair (signal (or (get props :initialQuotedMessages) (js-array))))
+           (quoted-msgs (aref quotes-pair 0))
+           (set-quoted-msgs (aref quotes-pair 1))
+
+           (sorted-convs (lambda ()
+                           (let* ((q (js-call (js-call (funcall search-query) :trim) :toLowerCase))
+                                  (filtered (js-call (funcall conversations) :filter (lambda (c)
+                                              (or (= (js-length q) 0)
+                                                  (js-call (js-call (str (or (get c :title) "")) :toLowerCase) :includes q)
+                                                  (js-call (js-call (str (or (get c :conversationId) "")) :toLowerCase) :includes q))))))
+                             (js-call (js-call filtered :slice) :sort
+                               (lambda (a b)
+                                 (if (and (get a :pinned) (not (get b :pinned))) -1
+                                   (if (and (not (get a :pinned)) (get b :pinned)) 1 0)))))))
+           (active-conv (lambda ()
+                          (or (js-call (funcall conversations) :find (lambda (c) (= (get c :conversationId) (funcall active-conv-id))))
+                              (aref (funcall conversations) 0))))
+           (active-messages (lambda ()
+                              (let* ((cid (funcall active-conv-id))
+                                     (base (or (aref (funcall msgs-by-conv) cid) (js-array)))
+                                     (pending (js-call (funcall queue) :filter (lambda (q-it)
+                                                (and (= (get q-it :conversationId) cid)
+                                                     (not (= (get q-it :status) "acked")))))))
+                                (js-call base :concat
+                                  (js-call pending :map (lambda (q-it)
+                                    (js-object
+                                      :id (get q-it :clientId)
+                                      :channel (or (get q-it :channel) "lark")
+                                      :kind (or (get q-it :kind) "text")
+                                      :author "我"
+                                      :timeLabel "刚刚"
+                                      :text (get q-it :text)
+                                      :deliveryState (get q-it :status))))))))
+
+           (select-conversation (lambda (cid)
+                                  (funcall set-active-conv-id cid)
+                                  (funcall set-active-thread-root nil)
+                                  (funcall set-conversations (mark-conversation-local-read (funcall conversations) cid))))
+           (dispatch-send (lambda (payload)
+                            (let* ((cid (funcall active-conv-id))
+                                   (res (enqueue-optimistic-message (funcall queue)
+                                          (Object/assign (js-object :conversationId cid) payload)))
+                                   (entry (get res :entry))
+                                   (client-id (get entry :clientId))
+                                   (send-fn (get props :onSendMessage)))
+                              (funcall set-queue (get res :queue))
+                              (when (= (value-type send-fn) "function")
+                                (js-call
+                                  (Promise/resolve (funcall send-fn (Object/assign (js-object :conversationId cid :clientId client-id) payload)))
+                                  :then (lambda (ack-res)
+                                          (let ((sid (or (and ack-res (get ack-res :messageId)) (str "srv-" client-id))))
+                                            (funcall set-queue (ack-optimistic-message (funcall queue) client-id sid))
+                                            (let ((next-map (Object/assign (js-object) (funcall msgs-by-conv)))
+                                                  (cur-list (or (aref (funcall msgs-by-conv) cid) (js-array))))
+                                              (Reflect/set next-map cid
+                                                (js-call cur-list :concat
+                                                  (js-array (js-object
+                                                              :id sid :channel (or (get payload :channel) "lark")
+                                                              :kind (or (get payload :kind) "text")
+                                                              :author "我" :timeLabel "刚刚" :text (get payload :text)))))
+                                              (funcall set-msgs-by-conv next-map))))
+                                  :catch (lambda (err)
+                                           (funcall set-queue
+                                             (fail-optimistic-message (funcall queue) client-id (or (and err (get err :message)) (str err))))))))))
+           (retry-failed-item (lambda (client-id)
+                                (let ((item (js-call (funcall queue) :find (lambda (e) (= (get e :clientId) client-id)))))
+                                  (when item
+                                    (funcall set-queue (retry-optimistic-message (funcall queue) client-id))
+                                    (let ((send-fn (get props :onSendMessage)))
+                                      (when (= (value-type send-fn) "function")
+                                        (js-call
+                                          (Promise/resolve (funcall send-fn item))
+                                          :then (lambda (ack-res)
+                                                  (let ((sid (or (and ack-res (get ack-res :messageId)) (str "srv-" client-id))))
+                                                    (funcall set-queue (ack-optimistic-message (funcall queue) client-id sid))))
+                                          :catch (lambda (err)
+                                                   (funcall set-queue
+                                                     (fail-optimistic-message (funcall queue) client-id (or (and err (get err :message)) (str err))))))))))))
+           (add-quote (lambda (msg)
+                        (let ((exists (js-call (funcall quoted-msgs) :some (lambda (q) (= (get q :id) (get msg :id))))))
+                          (unless exists
+                            (funcall set-quoted-msgs (js-call (funcall quoted-msgs) :concat (js-array msg)))))
+                        (funcall set-inline-ai-open t)))
+           (toggle-reaction (lambda (msg-id emoji-code)
+                              (let* ((cid (funcall active-conv-id))
+                                     (cur-list (or (aref (funcall msgs-by-conv) cid) (js-array)))
+                                     (updated (js-call cur-list :map (lambda (m)
+                                                (if (not (= (get m :id) msg-id))
+                                                  m
+                                                  (let* ((rxs (or (get m :reactions) (js-array)))
+                                                         (has-it (js-call rxs :some (lambda (r) (= (get r :code) emoji-code))))
+                                                         (next-rxs (if has-it
+                                                                     (js-call rxs :map (lambda (r)
+                                                                       (if (= (get r :code) emoji-code)
+                                                                         (Object/assign (js-object) r
+                                                                           (js-object
+                                                                             :reacted (not (get r :reacted))
+                                                                             :count (Math/max 0 (+ (get r :count) (if (get r :reacted) -1 1)))))
+                                                                         r)))
+                                                                     (js-call rxs :concat (js-array (js-object :code emoji-code :count 1 :reacted t))))))
+                                                    (Object/assign (js-object) m (js-object :reactions next-rxs))))))))
+                                (let ((next-map (Object/assign (js-object) (funcall msgs-by-conv))))
+                                  (Reflect/set next-map cid updated)
+                                  (funcall set-msgs-by-conv next-map)))
+                              (when (= (value-type (get props :onToggleReaction)) "function")
+                                (js-call props :onToggleReaction msg-id emoji-code))))
+           (send-thread-reply (lambda (root-id text-val)
+                                (let* ((next-threads (Object/assign (js-object) (funcall thread-replies-map)))
+                                       (cur-list (or (aref (funcall thread-replies-map) root-id) (js-array)))
+                                       (new-reply (js-object :id (str "thr-" (Date/now)) :channel "lark" :kind "text" :author "我" :timeLabel "刚刚" :text text-val)))
+                                  (Reflect/set next-threads root-id (js-call cur-list :concat (js-array new-reply)))
+                                  (funcall set-thread-replies-map next-threads)
+                                  (when (= (value-type (get props :onSendThreadReply)) "function")
+                                    (js-call props :onSendThreadReply root-id text-val))))))
+      <div data-testid="im-chat-screen" class="hacos-im-screen">
+        <aside data-testid="im-sidebar" class="hacos-im-sidebar">
+          <div class="flex items-center justify-between gap-2 pb-2 border-b border-v2-border-border-muted">
+            <span class="text-xs font-semibold">飞书双轨协同</span>
+            <span class="hacos-badge">Lark</span>
+          </div>
+          <input
+            type="text"
+            data-testid="im-conv-search"
+            placeholder="搜索群聊或会话..."
+            class="hacos-input w-full mt-2"
+            value={(funcall search-query)}
+            onInput={(lambda (ev) (funcall set-search-query (get (get ev :target) :value)))}
+          />
+          <div class="flex-1 overflow-y-auto flex flex-col gap-1 mt-2" data-testid="im-conv-list">
+            <For each={(funcall sorted-convs)} key={(lambda (c _i) (get c :conversationId))}>
+              {(lambda (conv _i)
+                (let* ((cid (lambda () (get (conv) :conversationId)))
+                       (unread (lambda () (compute-visible-unread-count (conv))))
+                       (selected (lambda () (= (funcall cid) (funcall active-conv-id)))))
+                  <div
+                    data-testid={(str "im-conv-row-" (funcall cid))}
+                    class={(if (funcall selected) "hacos-im-conv-row active" "hacos-im-conv-row")}
+                  >
+                    <button
+                      type="button"
+                      data-testid={(str "im-conv-select-" (funcall cid))}
+                      class="w-full text-left"
+                      onClick={(lambda (_ev) (funcall select-conversation (funcall cid)))}
+                    >
+                      <div class="flex items-center justify-between gap-1">
+                        <span class="truncate text-xs font-medium">{(get (conv) :title)}</span>
+                        <Show when={(> (funcall unread) 0)}>
+                          <span data-testid={(str "im-unread-" (funcall cid))} data-unread-count={(str (funcall unread))} class="hacos-badge hacos-badge-accent">
+                            {(funcall unread)}
+                          </span>
+                        </Show>
+                      </div>
+                      <div class="truncate text-[10.5px] opacity-70">{(or (get (conv) :lastPreview) "")}</div>
+                    </button>
+                    <div class="flex items-center gap-1 mt-1">
+                      <button
+                        type="button"
+                        data-testid={(str "im-conv-pin-" (funcall cid))}
+                        class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+                        onClick={(lambda (_ev) (funcall set-conversations (toggle-conversation-pin (funcall conversations) (funcall cid))))}
+                      >{(if (get (conv) :pinned) "取消置顶" "置顶")}</button>
+                      <button
+                        type="button"
+                        data-testid={(str "im-conv-mute-" (funcall cid))}
+                        class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+                        onClick={(lambda (_ev) (funcall set-conversations (toggle-conversation-mute (funcall conversations) (funcall cid))))}
+                      >{(if (get (conv) :muted) "取消静音" "静音")}</button>
+                    </div>
+                  </div>))}
+            </For>
+          </div>
+        </aside>
+
+        <section class="hacos-im-main">
+          <header class="flex items-center justify-between gap-2 border-b border-v2-border-border-muted pb-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="truncate text-xs font-semibold">{(or (and (funcall active-conv) (get (funcall active-conv) :title)) "飞书会话")}</span>
+              <Show when={(and (funcall active-conv) (get (funcall active-conv) :muted))}>
+                <span data-testid="im-active-muted-pill" class="hacos-badge">已静音</span>
+              </Show>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="im-local-clear-read"
+                class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+                onClick={(lambda (_ev) (funcall set-conversations (mark-conversation-local-read (funcall conversations) (funcall active-conv-id))))}
+              >标记本地已读</button>
+              <button
+                type="button"
+                data-testid="im-remote-sync-read"
+                class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+                onClick={(lambda (_ev)
+                           (when (= (value-type (get props :onSyncRemoteRead)) "function")
+                             (js-call props :onSyncRemoteRead (funcall active-conv-id))))}
+              >同步飞书已读</button>
+              <button
+                type="button"
+                data-testid="im-toggle-inline-ai"
+                class={(if (funcall inline-ai-open) "hacos-btn hacos-btn-primary hacos-btn-xs" "hacos-btn hacos-btn-secondary hacos-btn-xs")}
+                onClick={(lambda (_ev) (funcall set-inline-ai-open (not (funcall inline-ai-open))))}
+              >Inline AI 助手</button>
+            </div>
+          </header>
+
+          <Show when={(> (js-length (js-call (funcall queue) :filter (lambda (q) (= (get q :status) "failed")))) 0)}>
+            <div data-testid="im-optimistic-queue-bar" class="mt-2 hacos-error-banner flex flex-col gap-1">
+              <For each={(js-call (funcall queue) :filter (lambda (q) (= (get q :status) "failed")))} key={(lambda (q _i) (get q :clientId))}>
+                {(lambda (q _i)
+                  <div class="flex items-center justify-between gap-2 text-xs">
+                    <span>{(str "发送失败: " (get (q) :text) " (" (or (get (q) :error) "网络异常") ")")}</span>
+                    <div class="flex items-center gap-1">
+                      <button
+                        type="button"
+                        data-testid={(str "im-retry-" (get (q) :clientId))}
+                        class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+                        onClick={(lambda (_ev) (funcall retry-failed-item (get (q) :clientId)))}
+                      >重试</button>
+                      <button
+                        type="button"
+                        data-testid={(str "im-rollback-" (get (q) :clientId))}
+                        class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+                        onClick={(lambda (_ev) (funcall set-queue (rollback-optimistic-message (funcall queue) (get (q) :clientId))))}
+                      >撤回本地</button>
+                    </div>
+                  </div>)}
+              </For>
+            </div>
+          </Show>
+
+          <div class="flex-1 min-h-0 overflow-y-auto py-2" data-testid="im-message-list">
+            <VirtualList
+              items={active-messages}
+              estimateSize={96}
+              viewportHeight={440}
+              class="flex flex-col gap-2"
+              renderItem={(lambda (msg _i)
+                            <ImMessageContentElx
+                              message={msg}
+                              onOpenThread={(lambda (m) (funcall set-active-thread-root m))}
+                              onQuoteToInlineAi={add-quote}
+                              onToggleReaction={toggle-reaction}
+                              onCardAction={(get props :onCardAction)}
+                              onPreviewDoc={(get props :onPreviewDoc)}
+                            />)}
+            />
+          </div>
+
+          <ImComposerElx
+            channel={(or (and (funcall active-conv) (get (funcall active-conv) :channel)) "lark")}
+            members={(or (get props :members) DEFAULT_MEMBERS)}
+            onSendMessage={dispatch-send}
+          />
+        </section>
+
+        <Show when={(not (nullish? (funcall active-thread-root)))}>
+          <ImThreadPaneElx
+            rootMessage={(funcall active-thread-root)}
+            replies={(or (aref (funcall thread-replies-map) (get (funcall active-thread-root) :id)) (js-array))}
+            threadUnreadCount={(funcall thread-unread)}
+            onMarkThreadRead={(lambda (_tid) (funcall set-thread-unread 0))}
+            onSendThreadReply={send-thread-reply}
+            onToggleReaction={toggle-reaction}
+            onQuoteToInlineAi={add-quote}
+            onClose={(lambda () (funcall set-active-thread-root nil))}
+          />
+        </Show>
+
+        <Show when={(funcall inline-ai-open)}>
+          <ImInlineAiCardElx
+            conversationId={(funcall active-conv-id)}
+            quotedMessages={(funcall quoted-msgs)}
+            onRemoveQuote={(lambda (qid) (funcall set-quoted-msgs (js-call (funcall quoted-msgs) :filter (lambda (x) (not (= (get x :id) qid))))))}
+            onClearQuotes={(lambda () (funcall set-quoted-msgs (js-array)))}
+            onAskLocalAi={(get props :onAskLocalAi)}
+            onClose={(lambda () (funcall set-inline-ai-open false))}
+          />
+        </Show>
+      </div>))
+
+  (export ImChatScreenElx DEFAULT_CONVERSATIONS DEFAULT_MESSAGES_MAP DEFAULT_MEMBERS))

@@ -1,0 +1,59 @@
+(module hacos.app.rooms.invite_card
+  (import "elide/dom" Show For)
+
+  (defun call-opt0 (fn)
+    (when (= (value-type fn) "function")
+      (funcall fn)))
+
+  (defun RoomInviteCardElx (props)
+    (let* ((payload (lambda () (or (get props :payload) (js-object))))
+           (room-id (lambda () (or (get (funcall payload) :roomId) "")))
+           (invite-code (lambda () (get (funcall payload) :inviteCode)))
+           (title (lambda () (or (get (funcall payload) :title) "")))
+           (inviter-name (lambda () (or (get (funcall payload) :inviterName) "")))
+           (projects (lambda () (or (get (funcall payload) :projects) (js-array))))
+           (already-joined (lambda () (not (not (get props :alreadyJoined)))))
+           (available (lambda () (not (not (get props :available))))))
+      <div
+        data-testid={(str "room-invite-card-" (funcall room-id))}
+        class="hacos-card my-1 w-full max-w-[340px] text-[12px]"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <span class="hacos-badge hacos-badge-accent">共享 AI 协作邀请</span>
+          <Show when={(and (funcall invite-code) (> (js-length (str (funcall invite-code))) 0))}>
+            <span class="font-mono text-[10px] opacity-75">{(str "#" (funcall invite-code))}</span>
+          </Show>
+        </div>
+
+        <div class="mt-1.5 text-[13px] font-semibold">{(funcall title)}</div>
+        <div class="mt-0.5 text-[11px] opacity-75">{(str "发起人：" (funcall inviter-name))}</div>
+
+        <Show when={(> (js-length (funcall projects)) 0)}>
+          <div class="mt-2 flex flex-wrap gap-1">
+            <For each={(funcall projects)} key={(lambda (proj idx) (str idx ":" proj))}>
+              {(lambda (proj _i)
+                <span class="hacos-badge font-mono">{(proj)}</span>)}
+            </For>
+          </div>
+        </Show>
+
+        <div class="mt-2.5 flex items-center justify-end gap-2">
+          <Show when={(funcall already-joined)}>
+            <button
+              type="button"
+              onClick={(lambda (_ev) (call-opt0 (get props :onNavigateRoom)))}
+              class="hacos-btn hacos-btn-primary hacos-btn-xs"
+            >进入协作</button>
+          </Show>
+          <Show when={(not (funcall already-joined))}>
+            <button
+              type="button"
+              onClick={(lambda (_ev) (call-opt0 (get props :onAccept)))}
+              disabled={(not (funcall available))}
+              class="hacos-btn hacos-btn-primary hacos-btn-xs"
+            >接受并配置授权</button>
+          </Show>
+        </div>
+      </div>))
+
+  (export RoomInviteCardElx))

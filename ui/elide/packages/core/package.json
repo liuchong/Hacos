@@ -1,0 +1,14 @@
+{
+  "name": "@elide/core",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Glitch-free lazy push-pull reactivity, persistent state-cell bridging, structured async scopes, and hierarchical context for elide.",
+  "license": "0PL-1.0",
+  "type": "module",
+  "dependencies": {
+    "eliscript": "0.1.4"
+  },
+  "exports": {
+    ".": "./dist/index.mjs"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "appId": "dev.hacos.mobile",
+  "appName": "Hacos",
+  "webDir": "../ui/dist-mobile",
+  "server": {
+    "androidScheme": "https",
+    "iosScheme": "capacitor"
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
+  }
+}

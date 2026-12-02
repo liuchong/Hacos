@@ -1,0 +1,25 @@
+[package]
+name = "tool-runtime"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+agent-protocol = { path = "../agent-protocol" }
+llm-gateway = { path = "../llm-gateway" }
+patch-engine = { path = "../patch-engine" }
+sandbox-exec = { path = "../sandbox-exec" }
+async-trait.workspace = true
+gix = { version = "0.89", default-features = false, features = ["sha1"] }
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+similar = "2.7"
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true

@@ -1,0 +1,224 @@
+(module hacos.app.composer
+  (import "elide/core" signal)
+  (import "elide/dom" Show For)
+  (import "../voice/voice-bar.elx" VoiceBar)
+  (import "../../../kit/src/icons.elx" Icon)
+
+  (defconst SLASH_COMMANDS
+    (js-array
+      (js-object :cmd "/plan" :desc "切换到规划只读模式")
+      (js-object :cmd "/compact" :desc "压缩历史上下文释放预算")
+      (js-object :cmd "/review" :desc "审查当前工作区变更")
+      (js-object :cmd "/clear" :desc "清空当前会话输入")
+      (js-object :cmd "/model" :desc "切换主力模型")
+      (js-object :cmd "/export" :desc "导出当前会话为 Markdown")))
+
+  (defconst ROLE_OPTIONS (js-array "engineer" "reviewer" "analyst" "writer"))
+  (defconst MODE_OPTIONS (js-array "build" "plan" "ask"))
+  (defconst SKILL_OPTIONS (js-array "default" "code-review" "office-summary" "research"))
+  (defconst MODEL_OPTIONS (js-array "claude-sonnet" "claude-opus" "gpt-5" "local-rust"))
+
+  (defun flatten-file-paths (nodes out)
+    (js-call (or nodes (js-array)) :forEach (lambda (n)
+      (when (and (get n :path) (not (= (get n :kind) "dir")))
+        (js-call out :push (get n :path)))
+      (when (get n :children)
+        (flatten-file-paths (get n :children) out))))
+    out)
+
+  (defun extract-mention-query (text)
+    (let ((m (js-call (str (or text "")) :match (new globalThis/RegExp "(?:^|\\s)@([A-Za-z0-9_./-]*)$"))))
+      (if m (aref m 1) nil)))
+
+  (defun extract-slash-query (text)
+    (let ((m (js-call (str (or text "")) :match (new globalThis/RegExp "^/([A-Za-z0-9_-]*)$"))))
+      (if m (aref m 1) nil)))
+
+  (defun ComposerView (props)
+    (let* ((store (get props :store))
+           (text-pair (signal ""))
+           (text (aref text-pair 0))
+           (set-text (aref text-pair 1))
+           (att-pair (signal (js-array)))
+           (attachments (aref att-pair 0))
+           (set-attachments (aref att-pair 1))
+           (mention-q (lambda () (extract-mention-query (funcall text))))
+           (slash-q (lambda () (extract-slash-query (funcall text))))
+           (file-paths (lambda () (flatten-file-paths (and store (funcall (get store :files))) (js-array))))
+           (mention-matches (lambda ()
+                              (let ((q (funcall mention-q)))
+                                (if (nil? q)
+                                  (js-array)
+                                  (js-call (funcall file-paths) :filter (lambda (p)
+                                    (>= (js-call (js-call p :toLowerCase) :indexOf (js-call q :toLowerCase)) 0)))))))
+           (slash-matches (lambda ()
+                            (let ((q (funcall slash-q)))
+                              (if (nil? q)
+                                (js-array)
+                                (js-call SLASH_COMMANDS :filter (lambda (item)
+                                  (>= (js-call (get item :cmd) :indexOf (str "/" (js-call q :toLowerCase))) 0)))))))
+           (role-val (lambda () (if store (funcall (get store :role)) "engineer")))
+           (mode-val (lambda () (if store (funcall (get store :mode)) "build")))
+           (skill-val (lambda () (if store (funcall (get store :skill)) "default")))
+           (model-val (lambda () (if store (funcall (get store :model)) "claude-sonnet")))
+           (add-sample-attachment (lambda ()
+                                    (let* ((cur (funcall attachments))
+                                           (next-name (str "snippet-" (+ (js-length cur) 1) ".md")))
+                                      (funcall set-attachments (js-call cur :concat (js-array (js-object :name next-name)))))))
+           (do-submit (lambda ()
+                        (let ((body (js-call (funcall text) :trim)))
+                          (when (> (js-length body) 0)
+                            (let ((payload (js-object
+                                             :text body
+                                             :role (funcall role-val)
+                                             :mode (funcall mode-val)
+                                             :skill (funcall skill-val)
+                                             :model (funcall model-val)
+                                             :attachments (funcall attachments))))
+                              (when store (js-call store :sendPrompt payload))
+                              (when (= (value-type (get props :onSubmit)) "function")
+                                (js-call props :onSubmit payload))
+                              (funcall set-text "")
+                              (funcall set-attachments (js-array))))))))
+      <div data-component="composer" class="hacos-composer">
+        <Show when={(> (js-length (funcall mention-matches)) 0)}>
+          <div data-testid="composer-mention-menu" class="hacos-autocomplete-menu">
+            <For each={mention-matches}>
+              {(lambda (path _i)
+                <button
+                  type="button"
+                  data-mention-item={(funcall path)}
+                  class="hacos-autocomplete-item"
+                  onClick={(lambda (_ev)
+                              (let ((replaced (js-call (funcall text) :replace (new globalThis/RegExp "@([A-Za-z0-9_./-]*)$") (str "@" (funcall path) " "))))
+                                (funcall set-text replaced)))}
+                >{(funcall path)}</button>)}
+            </For>
+          </div>
+        </Show>
+
+        <Show when={(> (js-length (funcall slash-matches)) 0)}>
+          <div data-testid="composer-slash-menu" class="hacos-autocomplete-menu">
+            <For each={slash-matches}>
+              {(lambda (item _i)
+                <button
+                  type="button"
+                  data-slash-item={(get (funcall item) :cmd)}
+                  class="hacos-autocomplete-item"
+                  onClick={(lambda (_ev) (funcall set-text (str (get (funcall item) :cmd) " ")))}
+                >
+                  <span class="font-mono font-medium">{(get (funcall item) :cmd)}</span>
+                  <span class="text-xs opacity-75">{(get (funcall item) :desc)}</span>
+                </button>)}
+            </For>
+          </div>
+        </Show>
+
+        <Show when={(> (js-length (funcall attachments)) 0)}>
+          <div class="hacos-attachments-row">
+            <For each={attachments}>
+              {(lambda (att idx)
+                <span class="hacos-badge hacos-badge-default">
+                  <span>{(get (funcall att) :name)}</span>
+                  <button
+                    type="button"
+                    onClick={(lambda (_ev)
+                                (funcall set-attachments (js-call (funcall attachments) :filter (lambda (_x i) (not (= i (funcall idx)))))))}
+                  >×</button>
+                </span>)}
+            </For>
+          </div>
+        </Show>
+
+        <textarea
+          data-testid="composer-input"
+          rows={3}
+          value={(funcall text)}
+          placeholder="输入消息，@ 引用工作区文件，/ 触发快捷命令..."
+          class="hacos-textarea w-full"
+          onInput={(lambda (ev) (funcall set-text (get (get ev :target) :value)))}
+          onKeyDown={(lambda (ev)
+                        (when (and (= (get ev :key) "Enter") (or (get ev :metaKey) (get ev :ctrlKey)))
+                          (js-call ev :preventDefault)
+                          (funcall do-submit)))}
+        />
+
+        <div class="hacos-composer-controls">
+          <div class="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Role"
+              data-testid="composer-role"
+              value={(funcall role-val)}
+              class="hacos-select-native"
+              onChange={(lambda (ev) (when store (js-call store :setRole (get (get ev :target) :value))))}
+            >
+              <For each={ROLE_OPTIONS}>
+                {(lambda (r _i) <option value={(funcall r)}>{(funcall r)}</option>)}
+              </For>
+            </select>
+
+            <select
+              aria-label="Mode"
+              data-testid="composer-mode"
+              value={(funcall mode-val)}
+              class="hacos-select-native"
+              onChange={(lambda (ev) (when store (js-call store :setMode (get (get ev :target) :value))))}
+            >
+              <For each={MODE_OPTIONS}>
+                {(lambda (m _i) <option value={(funcall m)}>{(funcall m)}</option>)}
+              </For>
+            </select>
+
+            <select
+              aria-label="Skill"
+              data-testid="composer-skill"
+              value={(funcall skill-val)}
+              class="hacos-select-native"
+              onChange={(lambda (ev) (when store (js-call store :setSkill (get (get ev :target) :value))))}
+            >
+              <For each={SKILL_OPTIONS}>
+                {(lambda (s _i) <option value={(funcall s)}>{(funcall s)}</option>)}
+              </For>
+            </select>
+
+            <select
+              aria-label="Model"
+              data-testid="composer-model"
+              value={(funcall model-val)}
+              class="hacos-select-native"
+              onChange={(lambda (ev) (when store (js-call store :setModel (get (get ev :target) :value))))}
+            >
+              <For each={MODEL_OPTIONS}>
+                {(lambda (mod _i) <option value={(funcall mod)}>{(funcall mod)}</option>)}
+              </For>
+            </select>
+
+            <button
+              type="button"
+              data-action="composer-attach"
+              class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+              onClick={(lambda (_ev) (funcall add-sample-attachment))}
+            >
+              <Icon name="paperclip" size={13} />
+              <span>附件</span>
+            </button>
+
+            <VoiceBar
+              onTranscript={(lambda (spoken) (funcall set-text (str (funcall text) (if (> (js-length (funcall text)) 0) " " "") spoken)))}
+            />
+          </div>
+
+          <button
+            type="button"
+            data-action="composer-submit"
+            disabled={(= (js-length (js-call (funcall text) :trim)) 0)}
+            class="hacos-btn hacos-btn-primary hacos-btn-sm"
+            onClick={(lambda (_ev) (funcall do-submit))}
+          >
+            <Icon name="send" size={14} />
+            <span>发送</span>
+          </button>
+        </div>
+      </div>))
+
+  (export ComposerView SLASH_COMMANDS))

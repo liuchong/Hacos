@@ -1,0 +1,304 @@
+(module hacos.app.rooms.create_modal
+  (import "elide/core" signal effect)
+  (import "elide/dom" Show For)
+
+  (defun call-opt0 (fn)
+    (when (= (value-type fn) "function")
+      (funcall fn)))
+
+  (defun format-error (err)
+    (if (and (not (nullish? err)) (get err :message))
+      (get err :message)
+      (str err)))
+
+  (defun upsert-project-row (rows new-key dir next-row-id)
+    (let ((list (or rows (js-array)))
+          (found false)
+          (out (js-array))
+          (i 0))
+      (while (< i (js-length list))
+        (let ((row (aref list i)))
+          (if (= (get row :projectKey) new-key)
+            (progn
+              (setq found t)
+              (js-call out :push (js-object :rowId (get row :rowId) :projectKey new-key :directory dir)))
+            (js-call out :push row)))
+        (setq i (1+ i)))
+      (unless found
+        (js-call out :push (js-object :rowId next-row-id :projectKey new-key :directory dir)))
+      out))
+
+  (defun update-project-key-at (rows row-id val)
+    (let ((list (or rows (js-array)))
+          (out (js-array))
+          (i 0))
+      (while (< i (js-length list))
+        (let ((row (aref list i)))
+          (if (= (get row :rowId) row-id)
+            (js-call out :push (js-object :rowId row-id :projectKey val :directory (get row :directory)))
+            (js-call out :push row)))
+        (setq i (1+ i)))
+      out))
+
+  (defun remove-project-row (rows row-id)
+    (let ((list (or rows (js-array)))
+          (out (js-array))
+          (i 0))
+      (while (< i (js-length list))
+        (let ((row (aref list i)))
+          (when (not (= (get row :rowId) row-id))
+            (js-call out :push row)))
+        (setq i (1+ i)))
+      out))
+
+  (defun submit-create (title description projects auth-mode remote-write send-im-card creating set-creating set-err create-fn)
+    (let ((clean-title (js-call (or (funcall title) "") :trim)))
+      (when (and (> (js-length clean-title) 0)
+                 (not (funcall creating))
+                 (= (value-type create-fn) "function"))
+        (funcall set-creating t)
+        (funcall set-err nil)
+        (js-call
+          (js-call
+            (Promise/resolve
+              (funcall create-fn
+                       (js-object
+                         :title clean-title
+                         :description (js-call (or (funcall description) "") :trim)
+                         :projects (funcall projects)
+                         :authMode (funcall auth-mode)
+                         :remoteWrite (funcall remote-write)
+                         :sendImCard (funcall send-im-card))))
+            :catch (lambda (err)
+                     (funcall set-err (format-error err))))
+          :finally (lambda () (funcall set-creating false))))))
+
+  (defun RoomCreateModalElx (props)
+    (let* ((open (lambda () (not (not (get props :open)))))
+           (bound-im (lambda () (get props :boundIm)))
+           (title-pair (signal ""))
+           (title (aref title-pair 0))
+           (set-title (aref title-pair 1))
+           (desc-pair (signal ""))
+           (description (aref desc-pair 0))
+           (set-description (aref desc-pair 1))
+           (proj-pair (signal (js-array)))
+           (projects (aref proj-pair 0))
+           (set-projects (aref proj-pair 1))
+           (mode-pair (signal "scoped"))
+           (auth-mode (aref mode-pair 0))
+           (set-auth-mode (aref mode-pair 1))
+           (write-pair (signal "ask"))
+           (remote-write (aref write-pair 0))
+           (set-remote-write (aref write-pair 1))
+           (send-pair (signal t))
+           (send-im-card (aref send-pair 0))
+           (set-send-im-card (aref send-pair 1))
+           (busy-pair (signal false))
+           (creating (aref busy-pair 0))
+           (set-creating (aref busy-pair 1))
+           (err-pair (signal nil))
+           (err-msg (aref err-pair 0))
+           (set-err-msg (aref err-pair 1))
+           (row-seq 0)
+           (was-open false))
+
+      (effect
+        (lambda ()
+          (let ((is-open (funcall open)))
+            (if (and is-open (not was-open))
+              (let* ((initial-list (or (get props :initialProjects) (js-array)))
+                     (cloned (js-array))
+                     (i 0))
+                (setq was-open t)
+                (while (< i (js-length initial-list))
+                  (let ((row (aref initial-list i)))
+                    (setq row-seq (1+ row-seq))
+                    (js-call cloned :push
+                      (js-object
+                        :rowId (str "row_" row-seq)
+                        :projectKey (or (get row :projectKey) "project")
+                        :directory (or (get row :directory) ""))))
+                  (setq i (1+ i)))
+                (funcall set-err-msg nil)
+                (funcall set-auth-mode "scoped")
+                (funcall set-remote-write "ask")
+                (funcall set-send-im-card (not (nullish? (funcall bound-im))))
+                (funcall set-title (or (get props :defaultTitle) ""))
+                (funcall set-description "")
+                (funcall set-projects cloned))
+              (when (not is-open)
+                (setq was-open false))))))
+
+      (let ((pick-and-add
+              (lambda ()
+                (let ((pick-fn (get props :onPickProjectDir)))
+                  (when (= (value-type pick-fn) "function")
+                    (js-call
+                      (Promise/resolve (funcall pick-fn (js-length (funcall projects))))
+                      :then (lambda (res)
+                              (when (and res (get res :directory))
+                                (setq row-seq (1+ row-seq))
+                                (funcall set-projects
+                                  (upsert-project-row
+                                    (funcall projects)
+                                    (or (get res :projectKey) (str "project-" (1+ (js-length (funcall projects)))))
+                                    (get res :directory)
+                                    (str "row_" row-seq)))))))))))
+        <Show when={(funcall open)}>
+          <div
+            data-testid="room-create-modal"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-[#000000]/45 p-4"
+          >
+            <div class="w-full max-w-[500px] rounded-2xl border border-v2-border-border-base bg-v2-background-bg-layer-01 p-5 shadow-xl">
+              <div class="flex items-center justify-between">
+                <h3 class="text-[16px] font-semibold text-v2-text-text-base">新建多人共享协作</h3>
+                <button
+                  type="button"
+                  data-testid="room-create-close"
+                  onClick={(lambda (_ev) (call-opt0 (get props :onClose)))}
+                  class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+                >
+                  关闭
+                </button>
+              </div>
+
+              <Show when={(not (nullish? (funcall bound-im)))}>
+                <div class="mt-3 rounded-xl border border-v2-background-bg-accent/35 bg-v2-background-bg-accent/15 px-3 py-2 text-[11px] text-v2-text-text-base">
+                  {(let* ((b (or (funcall bound-im) (js-object)))
+                          (b-title (get b :title)))
+                     (str "已关联飞书会话"
+                          (if (and b-title (> (js-length b-title) 0)) (str "「" b-title "」") "")
+                          " · AI 对话消息仅在共享空间同步，不混入群聊"))}
+                </div>
+              </Show>
+
+              <div class="mt-3 space-y-3 text-[12px]">
+                <label class="block">
+                  <span class="text-[11px] text-v2-text-text-muted">协作名称</span>
+                  <input
+                    type="text"
+                    data-testid="room-create-title"
+                    placeholder="例如：移动端与 Rust 内核联调"
+                    value={(funcall title)}
+                    onInput={(lambda (ev) (funcall set-title (get (get ev :target) :value)))}
+                    class="hacos-input mt-1 w-full"
+                  />
+                </label>
+
+                <div class="rounded-xl border border-v2-border-border-muted bg-v2-background-bg-layer-02 p-3">
+                  <div class="mb-2 flex items-center justify-between">
+                    <span class="font-medium text-v2-text-text-base">关联项目（支持多个）</span>
+                    <button
+                      type="button"
+                      onClick={(lambda (_ev) (funcall pick-and-add))}
+                      class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+                    >
+                      + 选择目录
+                    </button>
+                  </div>
+                  <Show when={(= (js-length (funcall projects)) 0)}>
+                    <div class="text-[11px] text-v2-text-text-muted">尚未选择目录，可现在添加或创建后再添加</div>
+                  </Show>
+                  <Show when={(> (js-length (funcall projects)) 0)}>
+                    <div class="space-y-1.5">
+                      <For each={(funcall projects)} key={(lambda (proj _i) (get proj :rowId))}>
+                        {(lambda (proj _i)
+                          <div class="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={(get (proj) :projectKey)}
+                              onInput={(lambda (ev)
+                                         (funcall set-projects
+                                           (update-project-key-at
+                                             (funcall projects)
+                                             (get (proj) :rowId)
+                                             (get (get ev :target) :value))))}
+                              class="hacos-input w-32 font-mono text-[11px]"
+                            />
+                            <span class="min-w-0 flex-1 truncate text-[11px] text-v2-text-text-muted">
+                              {(get (proj) :directory)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(lambda (_ev)
+                                         (funcall set-projects (remove-project-row (funcall projects) (get (proj) :rowId))))}
+                              class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+                            >移除</button>
+                          </div>)}
+                      </For>
+                    </div>
+                  </Show>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                  <label class="block">
+                    <span class="text-[11px] text-v2-text-text-muted">我的跨机授权模式</span>
+                    <select
+                      value={(funcall auth-mode)}
+                      onChange={(lambda (ev) (funcall set-auth-mode (get (get ev :target) :value)))}
+                      class="hacos-select-native mt-1 w-full"
+                    >
+                      <option value="scoped" selected={(= (funcall auth-mode) "scoped")}>独立配置目录（默认）</option>
+                      <option value="inherit_local" selected={(= (funcall auth-mode) "inherit_local")}>继承本机已授权项目</option>
+                    </select>
+                  </label>
+                  <label class="block">
+                    <span class="text-[11px] text-v2-text-text-muted">队友跨机修改/命令</span>
+                    <select
+                      value={(funcall remote-write)}
+                      onChange={(lambda (ev) (funcall set-remote-write (get (get ev :target) :value)))}
+                      class="hacos-select-native mt-1 w-full"
+                    >
+                      <option value="ask" selected={(= (funcall remote-write) "ask")}>每次由我确认</option>
+                      <option value="allow" selected={(= (funcall remote-write) "allow")}>自动允许</option>
+                    </select>
+                  </label>
+                </div>
+
+                <Show when={(not (nullish? (funcall bound-im)))}>
+                  <label class="flex items-center gap-2 text-[11px] text-v2-text-text-base">
+                    <input
+                      type="checkbox"
+                      checked={(funcall send-im-card)}
+                      onChange={(lambda (ev) (funcall set-send-im-card (not (not (get (get ev :target) :checked)))))}
+                    />
+                    <span>创建后发送邀请卡片到当前对话</span>
+                  </label>
+                </Show>
+              </div>
+
+              <Show when={(not (nullish? (funcall err-msg)))}>
+                <div class="mt-2 text-[12px] text-v2-state-fg-danger">{(funcall err-msg)}</div>
+              </Show>
+
+              <div class="mt-5 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={(lambda (_ev) (call-opt0 (get props :onClose)))}
+                  class="hacos-btn hacos-btn-ghost hacos-btn-sm"
+                >取消</button>
+                <button
+                  type="button"
+                  data-testid="room-create-submit"
+                  disabled={(or (= (js-length (js-call (or (funcall title) "") :trim)) 0) (funcall creating))}
+                  onClick={(lambda (_ev)
+                             (submit-create
+                               title
+                               description
+                               projects
+                               auth-mode
+                               remote-write
+                               send-im-card
+                               creating
+                               set-creating
+                               set-err-msg
+                               (get props :onCreate)))}
+                  class="hacos-btn hacos-btn-primary hacos-btn-sm"
+                >{(if (funcall creating) "创建中..." "创建并进入")}</button>
+              </div>
+            </div>
+          </div>
+        </Show>)))
+
+  (export RoomCreateModalElx))

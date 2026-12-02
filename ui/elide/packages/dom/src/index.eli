@@ -1,0 +1,928 @@
+(module elx.dom
+  (import "../../core/dist/index.mjs"
+          create-root
+          effect
+          on-cleanup
+          register-error-handler
+          run-with-owner
+          get-owner
+          create-context
+          provide
+          inject
+          signal
+          computed
+          batch
+          untrack)
+
+  (defconst SVG_NS "http://www.w3.org/2000/svg")
+  (defconst XLINK_NS "http://www.w3.org/1999/xlink")
+  (defconst PROP_ATTRS
+    (js-object
+      :value "string"
+      :checked "boolean"
+      :selected "boolean"
+      :disabled "boolean"
+      :indeterminate "boolean"
+      :readOnly "boolean"
+      :multiple "boolean"
+      :textContent "string"
+      :innerHTML "string"))
+
+  (defconst NON_BUBBLING_EVENTS
+    (js-object
+      :focus t
+      :blur t
+      :mouseenter t
+      :mouseleave t
+      :pointerenter t
+      :pointerleave t
+      :scroll t
+      :load t
+      :error t
+      :submit t
+      :reset t
+      :resize t))
+
+  ;; WeakMap<Node, Map<string, { listener, refs }>> tracking delegated listeners per root/document
+  (defvar delegated-docs (new globalThis/WeakMap))
+  ;; Active mount callback stack for synchronous on-mount flush
+  (defvar mount-queues (js-array))
+  ;; Lexical container root context for delegated events in detached containers or ShadowRoots
+  (defconst MOUNT_ROOT_CTX (create-context nil))
+
+  ;; ============================================================================
+  ;; Lifecycle Helpers (on-mount, use-ref, make-props)
+  ;; ============================================================================
+
+  (defun push-mount-queue ()
+    (let ((q (js-array)))
+      (js-call mount-queues :push q)
+      q))
+
+  (defun flush-mount-queue (q)
+    (let ((top-idx (1- (js-length mount-queues))))
+      (when (and (>= top-idx 0) (eq (aref mount-queues top-idx) q))
+        (js-call mount-queues :pop)))
+    (let ((idx 0))
+      (while (< idx (js-length q))
+        (let* ((entry (aref q idx))
+               (owner (get entry :owner))
+               (fn (get entry :fn)))
+          (when (or (nil? owner) (not (get owner :disposed)))
+            (run-with-owner owner
+              (lambda ()
+                (let ((ret (funcall fn)))
+                  (when (= (value-type ret) "function")
+                    (on-cleanup ret)))))))
+        (setq idx (1+ idx)))))
+
+  (defun on-mount (fn)
+    (when (= (value-type fn) "function")
+      (let ((q-len (js-length mount-queues)))
+        (if (> q-len 0)
+          (js-call (aref mount-queues (1- q-len)) :push
+                   (js-object :owner (get-owner) :fn fn))
+          (let ((owner (get-owner)))
+            (when (or (nil? owner) (not (get owner :disposed)))
+              (let ((ret (funcall fn)))
+                (when (= (value-type ret) "function")
+                  (on-cleanup ret))))))))
+    nil)
+
+  (defun use-ref (el ref)
+    (cond
+      ((= (value-type ref) "function") (funcall ref el))
+      ((and (not (nullish? ref)) (= (value-type ref) "object")) (put ref :current el))
+      (t nil))
+    el)
+
+  ;; Build a props object supporting both eager values and reactive thunk getters
+  ;; pairs is an array of [key value isGetter]
+  (defun make-props (entries)
+    (let ((obj (js-object))
+          (idx 0)
+          (len (if (nullish? entries) 0 (js-length entries))))
+      (while (< idx len)
+        (let* ((entry (aref entries idx))
+               (k (aref entry 0))
+               (val (aref entry 1))
+               (is-getter (aref entry 2)))
+          (if is-getter
+            (Object/defineProperty obj k
+              (js-object :get val :enumerable t :configurable t))
+            (Object/defineProperty obj k
+              (js-object :value val :writable t :enumerable t :configurable t))))
+        (setq idx (1+ idx)))
+      obj))
+
+  ;; ============================================================================
+  ;; Whole-Subtree Static <template> Cloning & Path Traversal
+  ;; ============================================================================
+
+  (defun get-document ()
+    (let ((doc (js* "typeof document !== 'undefined' ? document : null")))
+      (when (nil? doc)
+        (throw (new globalThis/Error "@elx/dom requires a DOM Document")))
+      doc))
+
+  (defun template (html &optional is-svg)
+    (let ((cached nil))
+      (lambda ()
+        (when (nil? cached)
+          (let* ((doc (get-document))
+                 (tpl (js-call doc :createElement "template")))
+            (if is-svg
+              (progn
+                (put tpl :innerHTML (str "<svg>" html "</svg>"))
+                (setq cached (get (get (get tpl :content) :firstChild) :firstChild)))
+              (progn
+                (put tpl :innerHTML html)
+                (setq cached (get (get tpl :content) :firstChild))))))
+        (js-call cached :cloneNode t))))
+
+  (defun walk-path (root hops)
+    (let ((node root)
+          (idx 0)
+          (len (if (nullish? hops) 0 (js-length hops))))
+      (while (and (< idx len) (not (nullish? node)))
+        (let* ((hop (aref hops idx))
+               (children (get node :childNodes)))
+          (setq node (aref children hop)))
+        (setq idx (1+ idx)))
+      node))
+
+  ;; ============================================================================
+  ;; Attributes, DOM Properties, Class Merging, Incremental Style, Events
+  ;; ============================================================================
+
+  (defun set-prop (el name value &optional is-svg)
+    (let ((prop-kind (if (Object/hasOwn PROP_ATTRS name) (aref PROP_ATTRS name) nil)))
+      (if (and (not is-svg) (not (nil? prop-kind)))
+        (if (= prop-kind "boolean")
+          (put el name (not (not value)))
+          (put el name (if (nullish? value) "" (str value))))
+        (if (and is-svg (js-call name :startsWith "xlink:"))
+          (if (or (nullish? value) (eq value false))
+            (js-call el :removeAttributeNS XLINK_NS (js-call name :slice 6))
+            (js-call el :setAttributeNS XLINK_NS name (str value)))
+          (if (or (nullish? value) (eq value false))
+            (js-call el :removeAttribute name)
+            (if (eq value t)
+              (js-call el :setAttribute name "")
+              (js-call el :setAttribute name (str value))))))))
+
+  (defun push-class-tokens (tokens raw)
+    (cond
+      ((or (nullish? raw) (eq raw false)) nil)
+      ((= (value-type raw) "string")
+        (let* ((parts (js-call (js-call raw :trim) :split (new globalThis/RegExp "\\s+")))
+               (idx 0))
+          (while (< idx (js-length parts))
+            (let ((part (aref parts idx)))
+              (when (> (js-length part) 0)
+                (js-call tokens :push part)))
+            (setq idx (1+ idx)))))
+      ((Array/isArray raw)
+        (let ((idx 0))
+          (while (< idx (js-length raw))
+            (push-class-tokens tokens (aref raw idx))
+            (setq idx (1+ idx)))))
+      ((= (value-type raw) "object")
+        (if (= (value-type (get raw :get)) "function")
+          ;; Support Eliscript persistent maps or Iterable maps
+          (when (= (value-type (get raw :_forEach)) "function")
+            (js-call raw :_forEach (lambda (v k) (when v (push-class-tokens tokens (str k))))))
+          (let ((keys (Object/keys raw))
+                (idx 0))
+            (while (< idx (js-length keys))
+              (let ((k (aref keys idx)))
+                (when (aref raw k)
+                  (push-class-tokens tokens k)))
+              (setq idx (1+ idx))))))
+      (t nil)))
+
+  (defun set-class (el static-class dynamic-value)
+    (let ((tokens (js-array))
+          (seen (new globalThis/Set))
+          (deduped (js-array)))
+      (push-class-tokens tokens static-class)
+      (push-class-tokens tokens dynamic-value)
+      (let ((idx 0))
+        (while (< idx (js-length tokens))
+          (let ((tok (aref tokens idx)))
+            (unless (js-call seen :has tok)
+              (js-call seen :add tok)
+              (js-call deduped :push tok)))
+          (setq idx (1+ idx))))
+      (let ((joined (js-call deduped :join " ")))
+        (if (= (js-length joined) 0)
+          (js-call el :removeAttribute "class")
+          (js-call el :setAttribute "class" joined)))))
+
+  (defun set-class-toggle (el class-name enabled)
+    (let ((list (get el :classList)))
+      (when (not (nullish? list))
+        (if enabled
+          (js-call list :add class-name)
+          (js-call list :remove class-name)))))
+
+  (defun camel-to-kebab (name)
+    (if (js-call name :startsWith "--")
+      name
+      (js-call name :replace (new globalThis/RegExp "([A-Z])" "g")
+               (lambda (_m ch) (str "-" (js-call ch :toLowerCase))))))
+
+  (defun set-style (el value &optional prev)
+    (let ((style-obj (get el :style)))
+      (cond
+        ((nullish? value)
+          (when (and (not (nullish? prev)) (= (value-type prev) "object"))
+            (let ((pkeys (Object/keys prev))
+                  (idx 0))
+              (while (< idx (js-length pkeys))
+                (js-call style-obj :removeProperty (camel-to-kebab (aref pkeys idx)))
+                (setq idx (1+ idx)))))
+          nil)
+        ((= (value-type value) "string")
+          (put style-obj :cssText value)
+          value)
+        ((= (value-type value) "object")
+          (let ((next-snap (js-object))
+                (keys (Object/keys value))
+                (kidx 0))
+            (when (and (not (nullish? prev)) (= (value-type prev) "object"))
+              (let ((pkeys (Object/keys prev))
+                    (pidx 0))
+                (while (< pidx (js-length pkeys))
+                  (let ((pk (aref pkeys pidx)))
+                    (when (or (not (Object/hasOwn value pk)) (nullish? (aref value pk)))
+                      (js-call style-obj :removeProperty (camel-to-kebab pk))))
+                  (setq pidx (1+ pidx)))))
+            (while (< kidx (js-length keys))
+              (let* ((k (aref keys kidx))
+                     (v (aref value k)))
+                (when (not (nullish? v))
+                  (let ((sv (str v)))
+                    (put next-snap k sv)
+                    (when (or (nullish? prev)
+                              (not (= (value-type prev) "object"))
+                              (not (eq (aref prev k) sv)))
+                      (js-call style-obj :setProperty (camel-to-kebab k) sv)))))
+              (setq kidx (1+ kidx)))
+            next-snap))
+        (t prev))))
+
+  (defun normalize-event-name (raw-name)
+    (let ((s (str raw-name)))
+      (cond
+        ((js-call s :startsWith "on:") (js-call s :slice 3))
+        ((and (> (js-length s) 2) (js-call s :startsWith "on"))
+          (js-call (js-call s :slice 2) :toLowerCase))
+        (t s))))
+
+  (defun dispatch-delegated-event (event-type ev)
+    (let ((dispatched-key (str "__elx_dispatched_" event-type)))
+      (unless (aref ev dispatched-key)
+        (put ev dispatched-key t)
+        (let ((event-key (str "__elx_on_" event-type))
+              (node (get ev :target))
+              (cur-target (get ev :currentTarget))
+              (stopped false))
+          (while (and (not (nullish? node)) (not stopped))
+            (let ((handler (aref node event-key)))
+              (when (= (value-type handler) "function")
+                (funcall handler ev)
+                (when (get ev :cancelBubble)
+                  (setq stopped t))))
+            (if (eq node cur-target)
+              (setq stopped t)
+              (setq node (get node :parentNode))))))))
+
+  (defun acquire-delegated-listener (target event-type)
+    (let ((type-map (js-call delegated-docs :get target)))
+      (when (nullish? type-map)
+        (setq type-map (new globalThis/Map))
+        (js-call delegated-docs :set target type-map))
+      (let ((rec (js-call type-map :get event-type)))
+        (if (not (nullish? rec))
+          (put rec :refs (1+ (get rec :refs)))
+          (let ((listener (lambda (ev) (dispatch-delegated-event event-type ev))))
+            (js-call target :addEventListener event-type listener)
+            (js-call type-map :set event-type (js-object :listener listener :refs 1)))))))
+
+  (defun release-delegated-listener (target event-type)
+    (let ((type-map (js-call delegated-docs :get target)))
+      (when (not (nullish? type-map))
+        (let ((rec (js-call type-map :get event-type)))
+          (when (not (nullish? rec))
+            (let ((next-refs (1- (get rec :refs))))
+              (if (<= next-refs 0)
+                (progn
+                  (js-call target :removeEventListener event-type (get rec :listener))
+                  (js-call type-map :delete event-type))
+                (put rec :refs next-refs))))))))
+
+  (defun delegate-events (names &optional target-doc)
+    (let ((doc (if (nullish? target-doc) (get-document) target-doc))
+          (idx 0)
+          (len (if (nullish? names) 0 (js-length names))))
+      (while (< idx len)
+        (acquire-delegated-listener doc (normalize-event-name (aref names idx)))
+        (setq idx (1+ idx)))))
+
+  (defun add-event (el raw-name handler)
+    (let* ((event-type (normalize-event-name raw-name))
+           (non-bubbling (Object/hasOwn NON_BUBBLING_EVENTS event-type)))
+      (if non-bubbling
+        (let ((fn (if (= (value-type handler) "function") handler nil)))
+          (when (not (nil? fn))
+            (js-call el :addEventListener event-type fn)
+            (on-cleanup (lambda () (js-call el :removeEventListener event-type fn)))))
+        (let* ((mount-root (inject MOUNT_ROOT_CTX))
+               (doc (or (get el :ownerDocument) (get-document)))
+               (target (or mount-root doc))
+               (event-key (str "__elx_on_" event-type)))
+          (acquire-delegated-listener target event-type)
+          (put el event-key handler)
+          (on-cleanup
+            (lambda ()
+              (put el event-key nil)
+              (release-delegated-listener target event-type)))))
+      el))
+
+  ;; ============================================================================
+  ;; DOM Insertion & Range Management
+  ;; ============================================================================
+
+  (defun flatten-nodes (val out)
+    (cond
+      ((or (nullish? val) (= (value-type val) "boolean")) nil)
+      ((Array/isArray val)
+        (let ((idx 0))
+          (while (< idx (js-length val))
+            (flatten-nodes (aref val idx) out)
+            (setq idx (1+ idx)))))
+      ((= (value-type val) "function")
+        (flatten-nodes (funcall val) out))
+      ((= (value-type (get val :nodeType)) "number")
+        (if (= (get val :nodeType) 11)
+          ;; Expand DocumentFragment children in order
+          (let ((ch (get val :firstChild)))
+            (while (not (nullish? ch))
+              (let ((nxt (get ch :nextSibling)))
+                (js-call out :push ch)
+                (setq ch nxt))))
+          (js-call out :push val)))
+      (t
+        (js-call out :push (str val)))))
+
+  (defun remove-nodes (nodes)
+    (let ((idx 0))
+      (while (< idx (js-length nodes))
+        (let* ((n (aref nodes idx))
+               (p (get n :parentNode)))
+          (when (not (nullish? p))
+            (js-call p :removeChild n)))
+        (setq idx (1+ idx)))))
+
+  (defun insert-expression (parent value marker current-nodes)
+    (when (nullish? current-nodes)
+      (setq current-nodes (js-array)))
+    (if (and (or (= (value-type value) "string") (= (value-type value) "number"))
+             (= (js-length current-nodes) 1)
+             (= (get (aref current-nodes 0) :nodeType) 3))
+      (progn
+        (let ((sv (str value)))
+          (unless (eq (get (aref current-nodes 0) :data) sv)
+            (put (aref current-nodes 0) :data sv)))
+        current-nodes)
+      (let* ((doc (or (get parent :ownerDocument) (get-document)))
+             (flat (js-array))
+             (next-nodes (js-array))
+             (idx 0))
+        (flatten-nodes value flat)
+        (let ((fidx 0))
+          (while (< fidx (js-length flat))
+            (let ((item (aref flat fidx)))
+              (if (= (value-type item) "string")
+                (js-call next-nodes :push (js-call doc :createTextNode item))
+                (js-call next-nodes :push item)))
+            (setq fidx (1+ fidx))))
+        ;; Check if exact same DOM node list is already mounted in order
+        (let ((same (eq (js-length current-nodes) (js-length next-nodes)))
+              (cidx 0))
+          (while (and same (< cidx (js-length current-nodes)))
+            (unless (eq (aref current-nodes cidx) (aref next-nodes cidx))
+              (setq same false))
+            (setq cidx (1+ cidx)))
+          (if same
+            current-nodes
+            (progn
+              (remove-nodes current-nodes)
+              (let ((anchor (if (undefined? marker) nil marker)))
+                (setq idx 0)
+                (while (< idx (js-length next-nodes))
+                  (js-call parent :insertBefore (aref next-nodes idx) anchor)
+                  (setq idx (1+ idx))))
+              next-nodes))))))
+
+  (defun insert (parent value-or-fn &optional marker initial)
+    (if (= (value-type value-or-fn) "function")
+      (let ((state (js-object :nodes (if (undefined? initial) (js-array) initial))))
+        (effect
+          (lambda ()
+            (let ((next (insert-expression parent (funcall value-or-fn) marker (get state :nodes))))
+              (put state :nodes next))))
+        (on-cleanup
+          (lambda ()
+            (remove-nodes (get state :nodes))
+            (put state :nodes (js-array)))))
+      (insert-expression parent value-or-fn marker initial)))
+
+  ;; ============================================================================
+  ;; Control Flow: Show, Switch, Match, LIS Keyed <For>, Portal, ErrorBoundary
+  ;; ============================================================================
+
+  (defun resolve-fn-or-nodes (child arg)
+    (if (= (value-type child) "function")
+      (funcall child arg)
+      child))
+
+  (defun Show (props)
+    (let* ((doc (get-document))
+           (marker (js-call doc :createComment "show"))
+           (keyed (get props :keyed))
+           (condition (computed (lambda ()
+                                  (let* ((raw-w (get props :when))
+                                         (w (if (= (value-type raw-w) "function") (funcall raw-w) raw-w)))
+                                    (if keyed w (not (not w)))))))
+           (state (js-object :dispose nil :nodes (js-array))))
+      (effect
+        (lambda ()
+          (let* ((cond-val (funcall condition))
+                 (prev-dispose (get state :dispose)))
+            (when (= (value-type prev-dispose) "function")
+              (funcall prev-dispose)
+              (put state :dispose nil))
+            (remove-nodes (get state :nodes))
+            (put state :nodes (js-array))
+            (let ((branch (if cond-val (get props :children) (get props :fallback))))
+              (unless (nullish? branch)
+                (let ((mq (push-mount-queue)))
+                  (try
+                    (create-root
+                      (lambda (dispose)
+                        (put state :dispose dispose)
+                        (let* ((val (if cond-val
+                                      (resolve-fn-or-nodes branch (lambda () (untrack (lambda ()
+                                                                                        (let ((rw (get props :when)))
+                                                                                          (if (= (value-type rw) "function") (funcall rw) rw))))))
+                                      branch))
+                               (p (get marker :parentNode)))
+                          (if (not (nullish? p))
+                            (put state :nodes (insert-expression p val marker (js-array)))
+                            (let ((frag (js-array)))
+                              (flatten-nodes val frag)
+                              (let ((dnodes (js-array))
+                                    (fi 0))
+                                (while (< fi (js-length frag))
+                                  (let ((it (aref frag fi)))
+                                    (js-call dnodes :push
+                                             (if (= (value-type it) "string")
+                                               (js-call doc :createTextNode it)
+                                               it)))
+                                  (setq fi (1+ fi)))
+                                (put state :nodes dnodes)))))))
+                    (finally
+                      (flush-mount-queue mq)))))))))
+      (on-cleanup
+        (lambda ()
+          (let ((prev-dispose (get state :dispose)))
+            (when (= (value-type prev-dispose) "function")
+              (funcall prev-dispose)))
+          (remove-nodes (get state :nodes))))
+      (lambda ()
+        (let ((out (js-array)))
+          (let ((nodes (get state :nodes))
+                (i 0))
+            (while (< i (js-length nodes))
+              (js-call out :push (aref nodes i))
+              (setq i (1+ i))))
+          (js-call out :push marker)
+          out))))
+
+  (defun Match (props)
+    props)
+
+  (defun Switch (props)
+    (let* ((doc (get-document))
+           (marker (js-call doc :createComment "switch"))
+           (state (js-object :dispose nil :nodes (js-array) :activeIdx -2))
+           (eval-match (computed
+                         (lambda ()
+                           (let* ((children (get props :children))
+                                  (arr (if (Array/isArray children) children (js-array children)))
+                                  (found-idx -1)
+                                  (idx 0))
+                             (while (and (< idx (js-length arr)) (= found-idx -1))
+                               (let ((m (aref arr idx)))
+                                 (when (not (nullish? m))
+                                   (let* ((mw (get m :when))
+                                          (mv (if (= (value-type mw) "function") (funcall mw) mw)))
+                                     (when mv (setq found-idx idx)))))
+                               (setq idx (1+ idx)))
+                             found-idx)))))
+      (effect
+        (lambda ()
+          (let* ((idx (funcall eval-match))
+                 (children (get props :children))
+                 (arr (if (Array/isArray children) children (js-array children)))
+                 (prev-idx (get state :activeIdx)))
+            (unless (= idx prev-idx)
+              (put state :activeIdx idx)
+              (let ((prev-dispose (get state :dispose)))
+                (when (= (value-type prev-dispose) "function")
+                  (funcall prev-dispose)
+                  (put state :dispose nil)))
+              (remove-nodes (get state :nodes))
+              (put state :nodes (js-array))
+              (let ((branch (if (>= idx 0) (get (aref arr idx) :children) (get props :fallback))))
+                (unless (nullish? branch)
+                  (let ((mq (push-mount-queue)))
+                    (try
+                      (create-root
+                        (lambda (dispose)
+                          (put state :dispose dispose)
+                          (let ((val (resolve-fn-or-nodes branch nil))
+                                (p (get marker :parentNode)))
+                            (if (not (nullish? p))
+                              (put state :nodes (insert-expression p val marker (js-array)))
+                              (let ((frag (js-array))
+                                    (dnodes (js-array))
+                                    (fi 0))
+                                (flatten-nodes val frag)
+                                (while (< fi (js-length frag))
+                                  (let ((it (aref frag fi)))
+                                    (js-call dnodes :push
+                                             (if (= (value-type it) "string")
+                                               (js-call doc :createTextNode it)
+                                               it)))
+                                  (setq fi (1+ fi)))
+                                (put state :nodes dnodes))))))
+                      (finally
+                        (flush-mount-queue mq))))))))))
+      (on-cleanup
+        (lambda ()
+          (let ((prev-dispose (get state :dispose)))
+            (when (= (value-type prev-dispose) "function")
+              (funcall prev-dispose)))
+          (remove-nodes (get state :nodes))))
+      (lambda ()
+        (let ((out (js-array))
+              (nodes (get state :nodes))
+              (i 0))
+          (while (< i (js-length nodes))
+            (js-call out :push (aref nodes i))
+            (setq i (1+ i)))
+          (js-call out :push marker)
+          out))))
+
+  ;; Longest Increasing Subsequence indices over non-negative ints (returns Set of indices in seq)
+  (defun compute-lis-positions (seq)
+    (let* ((n (js-length seq))
+           (tails (js-array))
+           (tail-indices (js-array))
+           (predecessors (js-array))
+           (i 0))
+      (while (< i n)
+        (js-call predecessors :push -1)
+        (let ((val (aref seq i)))
+          (when (>= val 0)
+            (let ((lo 0)
+                  (hi (js-length tails)))
+              (while (< lo hi)
+                (let ((mid (Math/floor (/ (+ lo hi) 2))))
+                  (if (< (aref tails mid) val)
+                    (setq lo (1+ mid))
+                    (setq hi mid))))
+              (put tails lo val)
+              (put tail-indices lo i)
+              (when (> lo 0)
+                (put predecessors i (aref tail-indices (1- lo)))))))
+        (setq i (1+ i)))
+      (let ((res (new globalThis/Set))
+            (k (if (> (js-length tail-indices) 0)
+                 (aref tail-indices (1- (js-length tail-indices)))
+                 -1)))
+        (while (>= k 0)
+          (js-call res :add k)
+          (setq k (aref predecessors k)))
+        res)))
+
+  (defun For (props)
+    (let* ((doc (get-document))
+           (marker (js-call doc :createComment "for"))
+           (entries (js-array))
+           (entry-map (new globalThis/Map)))
+      (effect
+        (lambda ()
+          (let* ((raw-prop (get props :each))
+                 (raw-list (if (= (value-type raw-prop) "function") (funcall raw-prop) raw-prop))
+                 (list (cond
+                         ((nullish? raw-list) (js-array))
+                         ((Array/isArray raw-list) raw-list)
+                         ((= (value-type (get raw-list :toArray)) "function") (js-call raw-list :toArray))
+                         (t (Array/from raw-list))))
+                 (key-fn (get props :key))
+                 (render-fn (get props :children))
+                 (len (js-length list))
+                 (new-entries (js-array))
+                 (new-map (new globalThis/Map))
+                 (old-indices (js-array))
+                 (mq (push-mount-queue)))
+            (try
+              ;; Build key -> oldIndex map
+              (let ((oi 0))
+                (while (< oi (js-length entries))
+                  (put (aref entries oi) :oldIndex oi)
+                  (setq oi (1+ oi))))
+              ;; 1. Match retained entries vs create new entries
+              (let ((i 0))
+                (while (< i len)
+                  (let* ((item (aref list i))
+                         (k (if (= (value-type key-fn) "function")
+                              (funcall key-fn item i)
+                              item))
+                         (existing (js-call entry-map :get k)))
+                    (if (not (nullish? existing))
+                      (progn
+                        (funcall (get existing :setItem) (lambda () item))
+                        (funcall (get existing :setIndex) i)
+                        (js-call old-indices :push (get existing :oldIndex))
+                        (js-call new-entries :push existing)
+                        (js-call new-map :set k existing)
+                        (js-call entry-map :delete k))
+                      (let* ((ipair (signal item))
+                             (idxpair (signal i))
+                             (rec (js-object
+                                    :key k
+                                    :setItem (js-nth 1 ipair)
+                                    :setIndex (js-nth 1 idxpair)
+                                    :dispose nil
+                                    :nodes (js-array))))
+                        (create-root
+                          (lambda (dispose)
+                            (put rec :dispose dispose)
+                            (let ((rendered (funcall render-fn (js-nth 0 ipair) (js-nth 0 idxpair)))
+                                  (flat (js-array))
+                                  (dnodes (js-array))
+                                  (fi 0))
+                              (flatten-nodes rendered flat)
+                              (while (< fi (js-length flat))
+                                (let ((it (aref flat fi)))
+                                  (js-call dnodes :push
+                                           (if (= (value-type it) "string")
+                                             (js-call doc :createTextNode it)
+                                             it)))
+                                (setq fi (1+ fi)))
+                              (put rec :nodes dnodes))))
+                        (js-call old-indices :push -1)
+                        (js-call new-entries :push rec)
+                        (js-call new-map :set k rec))))
+                  (setq i (1+ i))))
+              ;; 2. Dispose entries that are no longer present
+              (let ((rem-arr (Array/from (js-call entry-map :values)))
+                    (ri 0))
+                (while (< ri (js-length rem-arr))
+                  (let ((old-rec (aref rem-arr ri)))
+                    (when (= (value-type (get old-rec :dispose)) "function")
+                      (funcall (get old-rec :dispose)))
+                    (remove-nodes (get old-rec :nodes)))
+                  (setq ri (1+ ri))))
+              ;; 3. Reconcile DOM positions using LIS minimal moves
+              (let ((parent (get marker :parentNode)))
+                (when (not (nullish? parent))
+                  (let* ((lis-set (compute-lis-positions old-indices))
+                         (anchor marker)
+                         (ri (1- len)))
+                    (while (>= ri 0)
+                      (let* ((rec (aref new-entries ri))
+                             (rnodes (get rec :nodes))
+                             (is-new (= (aref old-indices ri) -1))
+                             (in-lis (js-call lis-set :has ri)))
+                        (when (or is-new (not in-lis))
+                          (let ((ni (1- (js-length rnodes))))
+                            (while (>= ni 0)
+                              (js-call parent :insertBefore (aref rnodes ni) anchor)
+                              (setq anchor (aref rnodes ni))
+                              (setq ni (1- ni)))))
+                        (when (and (not is-new) in-lis (> (js-length rnodes) 0))
+                          (setq anchor (aref rnodes 0))))
+                      (setq ri (1- ri))))))
+              (setq entries new-entries
+                    entry-map new-map)
+              (finally
+                (flush-mount-queue mq))))))
+      (on-cleanup
+        (lambda ()
+          (let ((i 0))
+            (while (< i (js-length entries))
+              (let ((rec (aref entries i)))
+                (when (= (value-type (get rec :dispose)) "function")
+                  (funcall (get rec :dispose)))
+                (remove-nodes (get rec :nodes)))
+              (setq i (1+ i))))
+          (setq entries (js-array))
+          (js-call entry-map :clear)))
+      (lambda ()
+        (let ((out (js-array))
+              (ei 0))
+          (while (< ei (js-length entries))
+            (let ((rnodes (get (aref entries ei) :nodes))
+                  (ni 0))
+              (while (< ni (js-length rnodes))
+                (js-call out :push (aref rnodes ni))
+                (setq ni (1+ ni))))
+            (setq ei (1+ ei)))
+          (js-call out :push marker)
+          out))))
+
+  (defun Portal (props)
+    (let* ((doc (get-document))
+           (target (or (get props :mount) (get doc :body)))
+           (marker (js-call doc :createComment "portal"))
+           (nodes (js-array)))
+      (when (not (nullish? target))
+        (js-call target :appendChild marker)
+        (let ((mq (push-mount-queue)))
+          (try
+            (create-root
+              (lambda (dispose)
+                (on-cleanup dispose)
+                (let ((val (resolve-fn-or-nodes (get props :children) nil)))
+                  (setq nodes (insert-expression target val marker (js-array))))))
+            (finally
+              (flush-mount-queue mq)))))
+      (on-cleanup
+        (lambda ()
+          (remove-nodes nodes)
+          (let ((p (get marker :parentNode)))
+            (when (not (nullish? p))
+              (js-call p :removeChild marker)))))
+      nil))
+
+  (defun ErrorBoundary (props)
+    (let* ((doc (get-document))
+           (marker (js-call doc :createComment "error-boundary"))
+           (err-pair (signal nil))
+           (get-err (js-nth 0 err-pair))
+           (set-err (js-nth 1 err-pair))
+           (state (js-object :dispose nil :nodes (js-array)))
+           (reset-fn (lambda () (funcall set-err nil))))
+      (effect
+        (lambda ()
+          (let ((cur-err (funcall get-err))
+                (prev-dispose (get state :dispose)))
+            (when (= (value-type prev-dispose) "function")
+              (funcall prev-dispose)
+              (put state :dispose nil))
+            (remove-nodes (get state :nodes))
+            (put state :nodes (js-array))
+            (create-root
+              (lambda (dispose)
+                (put state :dispose dispose)
+                (register-error-handler
+                  (lambda (e)
+                    (funcall set-err e)))
+                (let ((out-val nil))
+                  (if (not (nil? cur-err))
+                    (let ((fb (get props :fallback)))
+                      (setq out-val (if (= (value-type fb) "function")
+                                      (funcall fb cur-err reset-fn)
+                                      fb)))
+                    (try
+                      (setq out-val (resolve-fn-or-nodes (get props :children) nil))
+                      (catch e
+                        (let ((fb (get props :fallback)))
+                          (setq out-val (if (= (value-type fb) "function")
+                                          (funcall fb e reset-fn)
+                                          fb))))))
+                  (let ((p (get marker :parentNode)))
+                    (if (not (nullish? p))
+                      (put state :nodes (insert-expression p out-val marker (js-array)))
+                      (let ((frag (js-array))
+                            (dnodes (js-array))
+                            (fi 0))
+                        (flatten-nodes out-val frag)
+                        (while (< fi (js-length frag))
+                          (let ((it (aref frag fi)))
+                            (js-call dnodes :push
+                                     (if (= (value-type it) "string")
+                                       (js-call doc :createTextNode it)
+                                       it)))
+                          (setq fi (1+ fi)))
+                        (put state :nodes dnodes))))))))))
+      (on-cleanup
+        (lambda ()
+          (let ((prev-dispose (get state :dispose)))
+            (when (= (value-type prev-dispose) "function")
+              (funcall prev-dispose)))
+          (remove-nodes (get state :nodes))))
+      (lambda ()
+        (let ((out (js-array))
+              (nodes (get state :nodes))
+              (i 0))
+          (while (< i (js-length nodes))
+            (js-call out :push (aref nodes i))
+            (setq i (1+ i)))
+          (js-call out :push marker)
+          out))))
+
+  ;; ============================================================================
+  ;; Isolated mount / dispose Embedding Boundary
+  ;; ============================================================================
+
+  (defun mount (root-fn container &optional initial-props)
+    (when (nullish? container)
+      (throw (new globalThis/Error "mount requires a valid container element")))
+    (let* ((doc (or (get container :ownerDocument) (get-document)))
+           (start-marker (js-call doc :createComment "elx-mount-start"))
+           (end-marker (js-call doc :createComment "elx-mount-end"))
+           (props-pair (signal (or initial-props (js-object))))
+           (get-props (js-nth 0 props-pair))
+           (set-props (js-nth 1 props-pair))
+           (reactive-props
+             (new globalThis/Proxy (js-object)
+                  (js-object
+                    :get (lambda (_target prop)
+                           (let ((cur (funcall get-props)))
+                             (if (nullish? cur) undefined (aref cur prop))))
+                    :has (lambda (_target prop)
+                           (let ((cur (funcall get-props)))
+                             (and (not (nullish? cur)) (Object/hasOwn cur prop))))
+                    :ownKeys (lambda (_target)
+                               (let ((cur (funcall get-props)))
+                                 (if (nullish? cur) (js-array) (Reflect/ownKeys cur))))
+                    :getOwnPropertyDescriptor
+                    (lambda (_target prop)
+                      (let ((cur (funcall get-props)))
+                        (when (and (not (nullish? cur)) (Object/hasOwn cur prop))
+                          (js-object :configurable t :enumerable t :value (aref cur prop))))))))
+           (dispose-fn nil)
+           (mq (push-mount-queue)))
+      (js-call container :appendChild start-marker)
+      (js-call container :appendChild end-marker)
+      (try
+        (create-root
+          (lambda (dispose)
+            (setq dispose-fn dispose)
+            (provide MOUNT_ROOT_CTX container
+              (lambda ()
+                (let ((view (untrack (lambda () (funcall root-fn reactive-props)))))
+                  (insert container view end-marker (js-array)))))))
+        (finally
+          (flush-mount-queue mq)))
+      (js-object
+        :update (lambda (next-props)
+                  (batch (lambda () (funcall set-props (or next-props (js-object))))))
+        :dispose (lambda ()
+                   (when (= (value-type dispose-fn) "function")
+                     (funcall dispose-fn))
+                   ;; Remove all nodes strictly between start-marker and end-marker, plus markers
+                   (let ((cur (get start-marker :nextSibling)))
+                     (while (and (not (nullish? cur)) (not (eq cur end-marker)))
+                       (let ((nxt (get cur :nextSibling)))
+                         (js-call container :removeChild cur)
+                         (setq cur nxt))))
+                   (when (eq (get start-marker :parentNode) container)
+                     (js-call container :removeChild start-marker))
+                   (when (eq (get end-marker :parentNode) container)
+                     (js-call container :removeChild end-marker))))))
+
+  ;; CamelCase aliases
+  (defconst walkPath walk-path)
+  (defconst setProp set-prop)
+  (defconst setClass set-class)
+  (defconst setClassToggle set-class-toggle)
+  (defconst setStyle set-style)
+  (defconst addEvent add-event)
+  (defconst delegateEvents delegate-events)
+  (defconst useRef use-ref)
+  (defconst onMount on-mount)
+  (defconst makeProps make-props)
+
+  (export
+    template
+    walk-path walkPath
+    set-prop setProp
+    set-class setClass
+    set-class-toggle setClassToggle
+    set-style setStyle
+    add-event addEvent
+    delegate-events delegateEvents
+    use-ref useRef
+    on-mount onMount
+    make-props makeProps
+    insert
+    Show Switch Match For Portal ErrorBoundary
+    mount))

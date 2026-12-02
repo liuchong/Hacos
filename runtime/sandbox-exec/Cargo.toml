@@ -1,0 +1,31 @@
+[package]
+name = "sandbox-exec"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+wasm = ["dep:wasmtime"]
+
+[dependencies]
+agent-protocol = { path = "../agent-protocol" }
+nix = { workspace = true, features = ["signal"] }
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+url.workspace = true
+wasmtime = { version = "41", optional = true, default-features = false, features = ["cranelift", "runtime", "std"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4"
+seccompiler = "0.5"
+
+[dev-dependencies]
+axum.workspace = true
+patch-engine = { path = "../patch-engine" }
+tempfile = "3"

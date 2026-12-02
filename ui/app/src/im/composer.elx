@@ -1,0 +1,151 @@
+(module hacos.app.im.composer
+  (import "elide/core" signal)
+  (import "elide/dom" Show)
+  (import "./policy.eli"
+    resolve-im-channel-policy
+    resolve-lark-delivery-preview-badge
+    format-fenced-code-snippet)
+  (import "./mention-popover.elx"
+    ImMentionPopoverElx
+    detect-active-mention-query
+    insert-mention-into-text
+    filter-conversation-members)
+
+  (defun ImComposerElx (props)
+    (let* ((title-pair (signal ""))
+           (title (aref title-pair 0))
+           (set-title (aref title-pair 1))
+           (text-pair (signal ""))
+           (text (aref text-pair 0))
+           (set-text (aref text-pair 1))
+           (mode-pair (signal "text"))
+           (msg-kind (aref mode-pair 0))
+           (set-msg-kind (aref mode-pair 1))
+           (lang-pair (signal "RUST"))
+           (code-lang (aref lang-pair 0))
+           (set-code-lang (aref lang-pair 1))
+           (mention-pair (signal nil))
+           (mention-match (aref mention-pair 0))
+           (set-mention-match (aref mention-pair 1))
+           (channel (lambda () (or (get props :channel) "lark")))
+           (policy (lambda () (resolve-im-channel-policy (funcall channel))))
+           (members (lambda () (or (get props :members) (js-array))))
+           (filtered-members (lambda ()
+                               (let ((m (funcall mention-match)))
+                                 (if m (filter-conversation-members (funcall members) (get m :query)) (js-array)))))
+           (preview-badge (lambda ()
+                            (resolve-lark-delivery-preview-badge
+                              (js-object
+                                :kind (funcall msg-kind)
+                                :channel (funcall channel)
+                                :authMode (or (get props :authMode) "bot")
+                                :text (funcall text)
+                                :codeLanguage (funcall code-lang)))))
+           (handle-input (lambda (ev)
+                           (let* ((el (get ev :target))
+                                  (val (get el :value))
+                                  (caret (or (get el :selectionStart) (js-length val))))
+                             (funcall set-text val)
+                             (funcall set-mention-match (detect-active-mention-query val caret)))))
+           (pick-mention (lambda (member)
+                           (let* ((m (or (funcall mention-match) (js-object :triggerStart (Math/max 0 (js-call (funcall text) :lastIndexOf "@")))))
+                                  (start (get m :triggerStart))
+                                  (res (insert-mention-into-text (funcall text) start (js-length (funcall text)) member)))
+                             (funcall set-text (get res :nextText))
+                             (funcall set-mention-match nil))))
+           (submit-msg (lambda ()
+                         (let* ((raw (js-call (str (or (funcall text) "")) :trim))
+                                (final-text (if (= (funcall msg-kind) "code")
+                                              (format-fenced-code-snippet raw (funcall code-lang))
+                                              raw)))
+                           (when (and (> (js-length raw) 0) (= (value-type (get props :onSendMessage)) "function"))
+                             (js-call props :onSendMessage (js-object
+                                                             :channel (funcall channel)
+                                                             :kind (if (= (funcall msg-kind) "code") "markdown" (funcall msg-kind))
+                                                             :title (js-call (funcall title) :trim)
+                                                             :text final-text
+                                                             :codeLanguage (funcall code-lang)))
+                             (funcall set-text "")
+                             (funcall set-title "")
+                             (funcall set-mention-match nil))))))
+      <div data-testid="im-composer" class="relative flex flex-col gap-1.5 border-t border-v2-border-border-muted pt-2">
+        <ImMentionPopoverElx
+          open={(not (nullish? (funcall mention-match)))}
+          members={(funcall filtered-members)}
+          onSelect={(lambda (mem) (funcall pick-mention mem))}
+          onClose={(lambda () (funcall set-mention-match nil))}
+        />
+
+        <div class="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+          <div class="flex items-center gap-1">
+            <button
+              type="button"
+              data-testid="im-mode-text"
+              class={(if (= (funcall msg-kind) "text") "hacos-btn hacos-btn-primary hacos-btn-xs" "hacos-btn hacos-btn-ghost hacos-btn-xs")}
+              onClick={(lambda (_ev) (funcall set-msg-kind "text"))}
+            >文本</button>
+            <button
+              type="button"
+              data-testid="im-mode-markdown"
+              class={(if (= (funcall msg-kind) "markdown") "hacos-btn hacos-btn-primary hacos-btn-xs" "hacos-btn hacos-btn-ghost hacos-btn-xs")}
+              onClick={(lambda (_ev) (funcall set-msg-kind "markdown"))}
+            >富文本 Markdown</button>
+            <button
+              type="button"
+              data-testid="im-mode-code"
+              class={(if (= (funcall msg-kind) "code") "hacos-btn hacos-btn-primary hacos-btn-xs" "hacos-btn hacos-btn-ghost hacos-btn-xs")}
+              onClick={(lambda (_ev) (funcall set-msg-kind "code"))}
+            >代码块</button>
+          </div>
+          <span data-testid="im-delivery-preview-badge" class="hacos-badge" title={(get (funcall preview-badge) :detail)}>
+            {(get (funcall preview-badge) :label)}
+          </span>
+        </div>
+
+        <Show when={(get (get (funcall policy) :composer) :supportsOptionalTitle)}>
+          <input
+            type="text"
+            data-testid="im-composer-title"
+            placeholder="可选富文本标题（飞书 Post 标题）..."
+            class="hacos-input w-full"
+            value={(funcall title)}
+            onInput={(lambda (ev) (funcall set-title (get (get ev :target) :value)))}
+          />
+        </Show>
+
+        <Show when={(= (funcall msg-kind) "code")}>
+          <select
+            data-testid="im-composer-code-lang"
+            class="hacos-select-native"
+            value={(funcall code-lang)}
+            onChange={(lambda (ev) (funcall set-code-lang (get (get ev :target) :value)))}
+          >
+            <option value="RUST">Rust</option>
+            <option value="ELISCRIPT">Eliscript</option>
+            <option value="JSON">JSON</option>
+            <option value="BASH">Bash</option>
+            <option value="SQL">SQL</option>
+            <option value="YAML">YAML</option>
+            <option value="PLAIN_TEXT">Plain Text</option>
+          </select>
+        </Show>
+
+        <div class="flex items-end gap-2">
+          <textarea
+            rows="2"
+            data-testid="im-composer-input"
+            placeholder="发送消息到飞书会话（支持 @ 提及成员，支持 ```lang 自动升级代码块）..."
+            class="hacos-textarea flex-1"
+            value={(funcall text)}
+            onInput={handle-input}
+          />
+          <button
+            type="button"
+            data-testid="im-composer-send"
+            class="hacos-btn hacos-btn-primary hacos-btn-md"
+            onClick={(lambda (_ev) (funcall submit-msg))}
+          >发送</button>
+        </div>
+      </div>))
+
+  (export ImComposerElx))

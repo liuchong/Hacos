@@ -1,0 +1,93 @@
+(module hacos.app.main
+  (import "elide/dom" ErrorBoundary Show)
+  (import "elide/router" RouterProvider Route)
+  (import "elide/overlay" ToastHost)
+  (import "./store.eli" create-workspace-store)
+  (import "./shell/shell.elx" WorkspaceShell)
+  (import "./home/home.elx" HomeView)
+  (import "./new-session/new-session.elx" NewSessionView)
+  (import "./session/timeline.elx" SessionTimelineView ContextTelemetryModal)
+  (import "./composer/composer.elx" ComposerView)
+  (import "./settings/settings.elx" SettingsView)
+  (import "./providers/providers.elx" ProvidersView)
+  (import "./workspaces/workspaces.elx" WorkspacesView)
+  (import "./servers/servers.elx" ServersView PairView)
+  (import "./usage/usage-dialog.elx" UsageDialogView)
+  (import "./im/im-screen.elx" ImChatScreenElx)
+  (import "./rooms/rooms-screen.elx" RoomsScreenElx)
+  (import "./mesh/route.elx" MeshRoute)
+  (import "./collab/drawer.elx" CollabDrawerElx)
+  (import "../../reader/src/reader-view.elx" LocalReaderView)
+  (import "../../reader/src/browser-panel.elx" BrowserPanelView)
+  (import "../../reader/src/file-tree.elx" VirtualFileTree)
+
+  (defun SessionWorkspaceView (props)
+    (let ((store (get props :store)))
+      <div data-component="session-workspace" class="hacos-session-workspace">
+        <SessionTimelineView store={store} />
+        <ComposerView store={store} />
+      </div>))
+
+  (defun ReaderWorkspaceScreen (props)
+    (let ((store (get props :store)))
+      <div data-component="reader-screen" class="hacos-reader-screen">
+        <div class="hacos-reader-sidebar">
+          <VirtualFileTree
+            entries={(funcall (get store :files))}
+            selectedPath={(get (funcall (get store :preview)) :path)}
+            onSelect={(lambda (path _item) (js-call store :setPreview (js-object :path path :content (str "// Preview: " path))))}
+          />
+        </div>
+        <div class="hacos-reader-main">
+          <LocalReaderView preview={(funcall (get store :preview))} />
+        </div>
+      </div>))
+
+  (defun AppRoot (props)
+    (let* ((p (or props (js-object)))
+           (store (or (get p :store) (create-workspace-store p)))
+           (router (get store :router)))
+      <ErrorBoundary fallback={(lambda (err reset)
+                                 <div role="alert" class="hacos-error-banner">
+                                   <span>{(str "界面异常: " err)}</span>
+                                   <button type="button" class="hacos-btn hacos-btn-secondary hacos-btn-xs" onClick={(lambda (_ev) (funcall reset))}>重试</button>
+                                 </div>)}>
+        <RouterProvider router={router}>
+          <WorkspaceShell store={store}>
+            <Route path="/" component={(lambda (_params) <HomeView store={store} />)} />
+            <Route path="/new" component={(lambda (_params) <NewSessionView store={store} />)} />
+            <Route path="/sessions/:id" component={(lambda (_params) <SessionWorkspaceView store={store} />)} />
+            <Route path="/reader" component={(lambda (_params) <ReaderWorkspaceScreen store={store} />)} />
+            <Route path="/browser" component={(lambda (_params) <BrowserPanelView tabs={(js-array (js-object :id "t1" :title "工作台文档" :url "about:blank"))} activeTabId="t1" />)} />
+            <Route path="/settings" component={(lambda (_params) <SettingsView store={store} />)} />
+            <Route path="/settings/:section" component={(lambda (params) <SettingsView store={store} initialSection={(get params :section)} />)} />
+            <Route path="/providers" component={(lambda (_params) <ProvidersView store={store} />)} />
+            <Route path="/workspaces" component={(lambda (_params) <WorkspacesView store={store} />)} />
+            <Route path="/servers" component={(lambda (_params) <ServersView store={store} />)} />
+            <Route path="/pair" component={(lambda (_params) <PairView store={store} />)} />
+            <Route path="/im" component={(lambda (_params) <ImChatScreenElx client={(get store :client)} />)} />
+            <Route path="/im/:channel/:conversationId" component={(lambda (params) <ImChatScreenElx client={(get store :client)} initialConversationId={(get params :conversationId)} />)} />
+            <Route path="/rooms" component={(lambda (_params) <RoomsScreenElx client={(get store :client)} />)} />
+            <Route path="/mesh" component={(lambda (_params) <MeshRoute onNavigate={(lambda (path) (js-call router :navigate path))} />)} />
+          </WorkspaceShell>
+        </RouterProvider>
+        <Show when={(funcall (get store :collabOpen))}>
+          <CollabDrawerElx
+            activeTab={(funcall (get store :collabTab))}
+            onSetActiveTab={(lambda (t-id) (js-call store :setCollabTab t-id))}
+            onClose={(lambda () (js-call store :setCollabOpen false))}
+          />
+        </Show>
+        <ContextTelemetryModal
+          open={(funcall (get store :l05Open))}
+          telemetry={(funcall (get store :telemetry))}
+          onClose={(lambda () (js-call store :setL05Open false))}
+        />
+        <UsageDialogView store={store} />
+        <ToastHost store={(get store :toasts)} />
+      </ErrorBoundary>))
+
+  (export
+    create-workspace-store
+    SessionWorkspaceView ReaderWorkspaceScreen
+    AppRoot))

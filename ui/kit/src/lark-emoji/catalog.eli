@@ -1,0 +1,243 @@
+(module hacos.kit.lark_emoji.catalog
+  (import "./svg-data.json" :default LARK_EMOJI_SVG_DATA_URLS)
+  (import "./catalog-entries.json" :default RAW_CATALOG_ENTRIES)
+
+  (defconst LARK_EMOJI_SKIN_TONES
+    (js-array
+      (js-object :id "default" :prefix "" :unicodeModifier "" :label "默认" :swatch "#FFCA64")
+      (js-object :id "light" :prefix "Light" :unicodeModifier "🏻" :label "浅肤色" :swatch "#FDE2C8")
+      (js-object :id "mediumLight" :prefix "MediumLight" :unicodeModifier "🏼" :label "偏浅肤色" :swatch "#E8BA94")
+      (js-object :id "medium" :prefix "Medium" :unicodeModifier "🏽" :label "中等肤色" :swatch "#C88E5B")
+      (js-object :id "mediumDark" :prefix "MediumDark" :unicodeModifier "🏾" :label "偏深肤色" :swatch "#9B643D")
+      (js-object :id "dark" :prefix "Dark" :unicodeModifier "🏿" :label "深肤色" :swatch "#623B26")))
+
+  (defconst SKIN_TONE_PALETTES
+    (js-object
+      :light (js-object :hi "#FFF1E6" :mid "#FDE2C8" :sh "#E8B998" :out "#9A6847" :cr "#BA8462")
+      :mediumLight (js-object :hi "#F6D5B8" :mid "#E8BA94" :sh "#CA9166" :out "#84502D" :cr "#A36943")
+      :medium (js-object :hi "#DFAB7E" :mid "#C88E5B" :sh "#A16638" :out "#6B3D1D" :cr "#87512C")
+      :mediumDark (js-object :hi "#B57F58" :mid "#9B643D" :sh "#784624" :out "#4E2A14" :cr "#68391D")
+      :dark (js-object :hi "#82573E" :mid "#623B26" :sh "#472716" :out "#2B150A" :cr "#3D2112")))
+
+  (defconst SKIN_HI_HEX (js-array "#FFEBB5" "#FFE0A3" "#FFE7A3" "#FFF0C2" "#FFE8B3" "#FFE18D" "#FFD98E" "#FFE082"))
+  (defconst SKIN_MID_HEX (js-array "#FFCA64" "#FFCA58" "#FFBF52" "#FFBE4D" "#F6B84C"))
+  (defconst SKIN_SH_HEX (js-array "#E59824" "#D98B1E" "#DE911D" "#D97706"))
+  (defconst SVG_DATA_PREFIX "data:image/svg+xml;utf8,")
+  (defconst TONED_SVG_CACHE (new globalThis/Map))
+
+  (defconst CODE_INDEX (new globalThis/Map))
+  (defconst ASSET_INDEX (new globalThis/Map))
+  (defconst ALIAS_INDEX (new globalThis/Map))
+  (defconst STEM_INDEX (new globalThis/Map))
+  (defconst UNICODE_INDEX (new globalThis/Map))
+
+  (defun normalize-unicode-key (raw)
+    (js-call (str (or raw "")) :replace (new globalThis/RegExp "[\\uFE0F\\u{1F3FB}-\\u{1F3FF}]" "gu") ""))
+
+  (defun detect-unicode-skin-tone (raw)
+    (let ((found "default"))
+      (js-call LARK_EMOJI_SKIN_TONES :forEach (lambda (item)
+        (when (and (= found "default")
+                   (> (js-length (get item :unicodeModifier)) 0)
+                   (>= (js-call raw :indexOf (get item :unicodeModifier)) 0))
+          (setq found (get item :id)))))
+      found))
+
+  ;; Populate lookup tables once at module initialization
+  (js-call RAW_CATALOG_ENTRIES :forEach (lambda (entry)
+    (js-call CODE_INDEX :set (js-call (get entry :code) :toLowerCase) entry)
+    (when (not (js-call ASSET_INDEX :has (get entry :assetId)))
+      (js-call ASSET_INDEX :set (get entry :assetId) entry))
+    (js-call ALIAS_INDEX :set (js-call (get entry :label) :toLowerCase) entry)
+    (when (get entry :aliases)
+      (js-call (get entry :aliases) :forEach (lambda (al)
+        (let ((key (js-call (js-call (str al) :trim) :toLowerCase)))
+          (when (and (> (js-length key) 0) (not (js-call ALIAS_INDEX :has key)))
+            (js-call ALIAS_INDEX :set key entry))))))
+    (when (get entry :skinToneStem)
+      (js-call STEM_INDEX :set (js-call (get entry :skinToneStem) :toLowerCase) entry))
+    (let ((fg (or (get entry :fallbackGlyph) "")))
+      (when (and (> (js-length fg) 0) (not (js-call (new globalThis/RegExp "^[A-Za-z0-9+\\-]+$") :test fg)))
+        (let ((uk (normalize-unicode-key fg)))
+          (when (and (> (js-length uk) 0) (not (js-call UNICODE_INDEX :has uk)))
+            (js-call UNICODE_INDEX :set uk entry)))))))
+
+  (js-call (js-array
+             (js-array "❤️" "HEART") (js-array "❤" "HEART") (js-array "♥" "HEART")
+             (js-array "😂" "LOL") (js-array "🤣" "ChuckleGrin") (js-array "🎉" "PARTY")
+             (js-array "🔥" "Fire") (js-array "👍" "THUMBSUP") (js-array "👌" "OK")
+             (js-array "👏" "APPLAUSE") (js-array "🙏" "THANKS") (js-array "✅" "DONE")
+             (js-array "🚀" "GoGoGo") (js-array "💯" "Hundred") (js-array "🤝" "SHAKE")
+             (js-array "👋" "WAVE") (js-array "💪" "MUSCLE") (js-array "🫡" "SaluteFace"))
+           :forEach (lambda (pair)
+                      (let ((entry (js-call CODE_INDEX :get (js-call (aref pair 1) :toLowerCase)))
+                            (key (normalize-unicode-key (aref pair 0))))
+                        (when (and entry (> (js-length key) 0))
+                          (js-call UNICODE_INDEX :set key entry)))))
+
+  (defun parse-skin-tone-prefix (token)
+    (let* ((trimmed (js-call (str (or token "")) :trim))
+           (lower (js-call trimmed :toLowerCase))
+           (result nil))
+      (js-call LARK_EMOJI_SKIN_TONES :forEach (lambda (item)
+        (let ((pref (get item :prefix)))
+          (when (and (nil? result)
+                     (> (js-length pref) 0)
+                     (js-call lower :startsWith (js-call pref :toLowerCase))
+                     (> (js-length trimmed) (js-length pref)))
+            (setq result (js-object :stem (js-call trimmed :slice (js-length pref)) :tone (get item :id)))))))
+      result))
+
+  (defun apply-skin-tone (entry tone)
+    (if (or (nil? entry) (nullish? tone) (= tone "default") (not (get entry :skinToneStem)))
+      entry
+      (let ((info (js-call LARK_EMOJI_SKIN_TONES :find (lambda (x) (= (get x :id) tone)))))
+        (if (or (nil? info) (= (js-length (get info :prefix)) 0))
+          entry
+          (Object/assign (js-object) entry
+            (js-object
+              :code (str (get info :prefix) (get entry :skinToneStem))
+              :baseCode (or (get entry :baseCode) (get entry :code))
+              :skinTone tone
+              :label (str (get entry :label) "（" (get info :label) "）")))))))
+
+  (defun resolve-lark-emoji (token)
+    (let ((cleaned (js-call (str (if (nullish? token) "" token)) :trim)))
+      (if (= (js-length cleaned) 0)
+        undefined
+        (let* ((lower (js-call cleaned :toLowerCase))
+               (by-code (js-call CODE_INDEX :get lower)))
+          (cond
+            (by-code by-code)
+            (t
+              (let ((parsed (parse-skin-tone-prefix cleaned)))
+                (if parsed
+                  (let ((base (or (js-call STEM_INDEX :get (js-call (get parsed :stem) :toLowerCase))
+                                  (js-call CODE_INDEX :get (js-call (get parsed :stem) :toLowerCase)))))
+                    (if base (apply-skin-tone base (get parsed :tone)) (js-call ASSET_INDEX :get lower)))
+                  (js-call ASSET_INDEX :get lower)))))))))
+
+  (defun resolve-lark-emoji-by-alias (alias)
+    (let* ((cleaned (js-call (str (if (nullish? alias) "" alias)) :trim))
+           (unbracketed (if (and (js-call cleaned :startsWith "[") (js-call cleaned :endsWith "]"))
+                          (js-call cleaned :slice 1 -1)
+                          cleaned))
+           (lower (js-call unbracketed :toLowerCase)))
+      (if (= (js-length lower) 0)
+        undefined
+        (or (js-call ALIAS_INDEX :get lower) (resolve-lark-emoji unbracketed)))))
+
+  (defun resolve-unicode-emoji-to-lark (glyph)
+    (let* ((cleaned (js-call (str (if (nullish? glyph) "" glyph)) :trim))
+           (key (normalize-unicode-key cleaned))
+           (base (js-call UNICODE_INDEX :get key)))
+      (if base
+        (apply-skin-tone base (detect-unicode-skin-tone cleaned))
+        undefined)))
+
+  (defun recolor-emoji-svg-data-url (data-url skin-tone)
+    (if (or (nullish? skin-tone) (= skin-tone "default") (not (js-call (str (or data-url "")) :startsWith SVG_DATA_PREFIX)))
+      data-url
+      (let* ((key (str skin-tone ":" data-url))
+             (hit (js-call TONED_SVG_CACHE :get key)))
+        (if hit
+          hit
+          (let ((pal (aref SKIN_TONE_PALETTES skin-tone)))
+            (if (nil? pal)
+              data-url
+              (let ((svg (globalThis/decodeURIComponent (js-call data-url :slice (js-length SVG_DATA_PREFIX)))))
+                (js-call SKIN_HI_HEX :forEach (lambda (h) (setq svg (js-call svg :replaceAll h (get pal :hi)))))
+                (js-call SKIN_MID_HEX :forEach (lambda (h) (setq svg (js-call svg :replaceAll h (get pal :mid)))))
+                (js-call SKIN_SH_HEX :forEach (lambda (h) (setq svg (js-call svg :replaceAll h (get pal :sh)))))
+                (setq svg (-> svg
+                            (js-call :replaceAll "#92400E" (get pal :out))
+                            (js-call :replaceAll "#B45309" (get pal :cr))))
+                (let ((out (str SVG_DATA_PREFIX (globalThis/encodeURIComponent svg))))
+                  (js-call TONED_SVG_CACHE :set key out)
+                  out))))))))
+
+  (defun resolve-emoji-visual (token &optional explicit-skin-tone)
+    (let* ((entry (or (resolve-lark-emoji token)
+                      (resolve-lark-emoji-by-alias token)
+                      (resolve-unicode-emoji-to-lark token))))
+      (if (nullish? entry)
+        undefined
+        (let* ((base-url (aref LARK_EMOJI_SVG_DATA_URLS (get entry :assetId)))
+               (tone (or (and (not (nullish? explicit-skin-tone)) (not (= explicit-skin-tone "default")) explicit-skin-tone)
+                         (get entry :skinTone)
+                         "default")))
+          (if (nullish? base-url)
+            undefined
+            (js-object :entry entry :dataUrl (recolor-emoji-svg-data-url base-url tone)))))))
+
+  (defun format-lark-emoji-tooltip (token)
+    (let* ((cleaned (js-call (str (or token "")) :trim))
+           (entry (or (resolve-lark-emoji cleaned) (resolve-lark-emoji-by-alias cleaned))))
+      (if entry
+        (js-object :label (get entry :label) :description (or (get entry :description) (get entry :label)) :token (get entry :code))
+        (js-object :label (if (> (js-length cleaned) 0) cleaned "表情") :description "表情" :token cleaned))))
+
+  (defun segment-graphemes (text)
+    (if (and (not (nullish? globalThis/Intl)) (get globalThis/Intl :Segmenter))
+      (let ((seg (new (get globalThis/Intl :Segmenter) undefined (js-object :granularity "grapheme")))
+            (arr (js-array)))
+        (js-call (Array/from (js-call seg :segment text)) :forEach (lambda (x) (js-call arr :push (get x :segment))))
+        arr)
+      (Array/from text)))
+
+  (defun analyze-standalone-emojis (raw-text)
+    (let ((text (js-call (str (or raw-text "")) :trim)))
+      (if (= (js-length text) 0)
+        (js-object :standalone false :items (js-array))
+        (let ((tokens (js-array))
+              (pos 0)
+              (len (js-length text))
+              (valid t)
+              (emoji-re (new globalThis/RegExp "[\\p{Extended_Pictographic}\\p{Regional_Indicator}]" "u")))
+          (while (and valid (< pos len))
+            (let ((ch (js-call text :charAt pos)))
+              (cond
+                ((js-call (new globalThis/RegExp "\\s") :test ch)
+                  (setq pos (+ pos 1)))
+                ((= ch "[")
+                  (let ((close-idx (js-call text :indexOf "]" pos)))
+                    (if (< close-idx 0)
+                      (setq valid false)
+                      (let* ((inner (js-call text :slice (+ pos 1) close-idx))
+                             (entry (resolve-lark-emoji-by-alias inner)))
+                        (if (nullish? entry)
+                          (setq valid false)
+                          (do
+                            (js-call tokens :push (js-object :kind "lark" :token (get entry :code) :raw (str "[" inner "]") :entry entry))
+                            (setq pos (+ close-idx 1))))))))
+                (t
+                  (let ((next-b (js-call text :indexOf "[" pos))
+                        (slice (if (>= (js-call text :indexOf "[" pos) 0)
+                                 (js-call text :slice pos (js-call text :indexOf "[" pos))
+                                 (js-call text :slice pos))))
+                    (js-call (segment-graphemes slice) :forEach (lambda (g)
+                      (when valid
+                        (cond
+                          ((js-call (new globalThis/RegExp "^\\s+$") :test g) nil)
+                          ((js-call emoji-re :test g)
+                            (let ((hd (resolve-unicode-emoji-to-lark g)))
+                              (js-call tokens :push (js-object
+                                                      :kind (if hd "lark" "unicode")
+                                                      :token (if hd (get hd :code) g)
+                                                      :raw g
+                                                      :entry hd))))
+                          (t (setq valid false))))))
+                    (setq pos (if (>= next-b 0) next-b len)))))))
+          (let ((cnt (js-length tokens)))
+            (js-object
+              :standalone (and valid (>= cnt 1) (<= cnt 3))
+              :items (if (and valid (>= cnt 1) (<= cnt 3)) tokens (js-array))))))))
+
+  (defconst RAW_LARK_ENTRIES RAW_CATALOG_ENTRIES)
+
+  (export
+    LARK_EMOJI_SVG_DATA_URLS RAW_LARK_ENTRIES
+    LARK_EMOJI_SKIN_TONES SKIN_TONE_PALETTES
+    resolve-lark-emoji resolve-lark-emoji-by-alias resolve-unicode-emoji-to-lark
+    recolor-emoji-svg-data-url resolve-emoji-visual
+    format-lark-emoji-tooltip analyze-standalone-emojis segment-graphemes))

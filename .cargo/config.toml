@@ -1,0 +1,5 @@
+[net]
+git-fetch-with-cli = true
+
+[alias]
+x = ["run", "--quiet", "--locked", "--package", "hacos-x", "--"]

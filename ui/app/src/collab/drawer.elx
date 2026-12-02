@@ -1,0 +1,594 @@
+(module hacos.app.collab.drawer
+  (import "elide/core" signal)
+  (import "elide/dom" Show For)
+  (import "./labels.eli" format_collab_state_label)
+
+  (defconst TAB_ITEMS
+    (js-array
+      (js-object :id "actors" :label "在线成员")
+      (js-object :id "broadcasts" :label "任务广播")
+      (js-object :id "processes" :label "公开过程")
+      (js-object :id "handoffs" :label "任务交接")
+      (js-object :id "settings" :label "设置")))
+
+  (defconst ACTOR_STATES
+    (js-array "idle" "working" "waiting_input" "waiting_task" "handed_off"))
+
+  (defun call-opt0 (fn)
+    (when (= (value-type fn) "function")
+      (funcall fn)))
+
+  (defun call-opt1 (fn a)
+    (when (= (value-type fn) "function")
+      (funcall fn a)))
+
+  (defun call-opt2 (fn a b)
+    (when (= (value-type fn) "function")
+      (funcall fn a b)))
+
+  (defun call-opt4 (fn a b c d)
+    (when (= (value-type fn) "function")
+      (funcall fn a b c d)))
+
+  (defun split-caps (raw)
+    (let ((parts (js-call (js-call (or raw "") :split ",") :map (lambda (s) (js-call s :trim)))))
+      (js-call parts :filter (lambda (s) (> (js-length s) 0)))))
+
+  (defun status-subtitle (status)
+    (let ((s (or status (js-object))))
+      (cond
+        ((get s :connected)
+          (let ((team (or (get s :teamId) ""))
+                (actor (get s :actor)))
+            (str "已连接 · " team " · " (or (and actor (get actor :display_name)) "未注册身份"))))
+        ((get s :configured)
+          (str "连接异常: " (or (get s :lastError) "离线")))
+        (t "尚未配置协作 Hub"))))
+
+  (defun CollabDrawerElx (props)
+    (let* ((hub-pair (signal ""))
+           (hub-url-input (aref hub-pair 0))
+           (set-hub-url-input (aref hub-pair 1))
+           (tok-pair (signal ""))
+           (token-input (aref tok-pair 0))
+           (set-token-input (aref tok-pair 1))
+           (reg-name-pair (signal "Hacos 协作者"))
+           (reg-name (aref reg-name-pair 0))
+           (set-reg-name (aref reg-name-pair 1))
+           (reg-kind-pair (signal "human"))
+           (reg-kind (aref reg-kind-pair 0))
+           (set-reg-kind (aref reg-kind-pair 1))
+           (reg-caps-pair (signal "rust, eliscript"))
+           (reg-caps (aref reg-caps-pair 0))
+           (set-reg-caps (aref reg-caps-pair 1))
+           (brd-title-pair (signal ""))
+           (brd-title (aref brd-title-pair 0))
+           (set-brd-title (aref brd-title-pair 1))
+           (brd-sum-pair (signal ""))
+           (brd-summary (aref brd-sum-pair 0))
+           (set-brd-summary (aref brd-sum-pair 1))
+           (proc-title-pair (signal ""))
+           (proc-title (aref proc-title-pair 0))
+           (set-proc-title (aref proc-title-pair 1))
+           (proc-sum-pair (signal ""))
+           (proc-summary (aref proc-sum-pair 0))
+           (set-proc-summary (aref proc-sum-pair 1))
+           (proc-vis-pair (signal "team"))
+           (proc-vis (aref proc-vis-pair 0))
+           (set-proc-vis (aref proc-vis-pair 1))
+           (step-title-pair (signal ""))
+           (step-title (aref step-title-pair 0))
+           (set-step-title (aref step-title-pair 1))
+           (step-detail-pair (signal ""))
+           (step-detail (aref step-detail-pair 0))
+           (set-step-detail (aref step-detail-pair 1))
+           (hof-title-pair (signal ""))
+           (hof-title (aref hof-title-pair 0))
+           (set-hof-title (aref hof-title-pair 1))
+           (hof-sum-pair (signal ""))
+           (hof-summary (aref hof-sum-pair 0))
+           (set-hof-summary (aref hof-sum-pair 1))
+           (hof-cwd-pair (signal ""))
+           (hof-cwd (aref hof-cwd-pair 0))
+           (set-hof-cwd (aref hof-cwd-pair 1))
+           (tab-pair (signal (or (get props :activeTab) "actors")))
+           (local-tab (aref tab-pair 0))
+           (set-local-tab (aref tab-pair 1))
+           (status (lambda () (or (get props :status) (js-object))))
+           (active-tab (lambda () (or (get props :activeTab) (funcall local-tab) "actors")))
+           (actors (lambda () (or (get props :actors) (js-array))))
+           (broadcasts (lambda () (or (get props :broadcasts) (js-array))))
+           (processes (lambda () (or (get props :processes) (js-array))))
+           (selected-proc (lambda () (get props :selectedProcess)))
+           (handoffs (lambda () (or (get props :handoffs) (js-array))))
+           (err-text (lambda () (get props :error)))
+           (effective-hub-url (lambda ()
+                                (let ((draft (funcall hub-url-input)))
+                                  (if (> (js-length draft) 0)
+                                    draft
+                                    (or (get (funcall status) :hubUrl) ""))))))
+      <div
+        data-testid="collab-drawer"
+        class="fixed inset-y-0 right-0 z-40 flex w-[460px] max-w-full flex-col border-l border-v2-border-border-base bg-v2-background-bg-base shadow-[var(--v2-elevation-floating)]"
+      >
+        <div class="flex items-center justify-between border-b border-v2-border-border-muted px-4 py-3">
+          <div>
+            <div class="text-[13.5px] font-semibold text-v2-text-text-base">协作网络</div>
+            <div class="text-[11px] text-v2-text-text-faint">{(status-subtitle (funcall status))}</div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button
+              type="button"
+              title="刷新"
+              aria-label="刷新"
+              onClick={(lambda (_ev) (call-opt0 (get props :onRefresh)))}
+              class="inline-flex size-7 items-center justify-center rounded-lg text-v2-text-text-faint hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base"
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" class="size-3.5">
+                <path d="M13.5 8a5.5 5.5 0 1 1-1.35-3.6M13.5 2.5v2.75H10.75" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              title="关闭"
+              aria-label="关闭"
+              data-testid="collab-drawer-close"
+              onClick={(lambda (_ev) (call-opt0 (get props :onClose)))}
+              class="inline-flex size-7 items-center justify-center rounded-lg text-v2-text-text-faint hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base"
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" class="size-3.5">
+                <path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="flex gap-1 border-b border-v2-border-border-muted px-3 py-1.5">
+          <For each={TAB_ITEMS} key={(lambda (tab _i) (get tab :id))}>
+            {(lambda (tab _i)
+              <button
+                type="button"
+                data-testid={(str "collab-tab-" (get (tab) :id))}
+                onClick={(lambda (_ev)
+                            (funcall set-local-tab (get (tab) :id))
+                            (call-opt1 (get props :onSetActiveTab) (get (tab) :id)))}
+                class={(str "rounded-lg px-2.5 py-1 text-[11.5px] transition-colors "
+                            (if (= (funcall active-tab) (get (tab) :id))
+                              "bg-v2-background-bg-layer-01 font-medium text-v2-text-text-base shadow-[var(--v2-elevation-button-neutral)]"
+                              "text-v2-text-text-faint hover:text-v2-text-text-base"))}
+              >
+                {(get (tab) :label)}
+              </button>)}
+          </For>
+        </div>
+
+        <Show when={(not (nullish? (funcall err-text)))}>
+          <div class="mx-3 mt-2 rounded-lg border border-v2-state-border-danger bg-v2-state-bg-danger px-2.5 py-1.5 text-[11px] text-v2-state-fg-danger">
+            {(funcall err-text)}
+          </div>
+        </Show>
+
+        <div class="flex-1 space-y-3 overflow-y-auto p-3 text-[12px]">
+          <Show when={(= (funcall active-tab) "actors")}>
+            <div class="space-y-3">
+              <div class="space-y-2 rounded-xl border border-v2-border-border-muted bg-v2-background-bg-layer-01/60 p-2.5">
+                <div class="text-[11px] font-medium text-v2-text-text-base">当前身份与状态</div>
+                <div class="flex gap-1.5">
+                  <select
+                    value={(funcall reg-kind)}
+                    onChange={(lambda (ev) (funcall set-reg-kind (get (get ev :target) :value)))}
+                    class="rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base px-2 py-1 text-[11.5px] text-v2-text-text-base"
+                  >
+                    <option value="human">真人</option>
+                    <option value="agent">Agent</option>
+                    <option value="bot">机器人</option>
+                    <option value="session">会话</option>
+                    <option value="task">任务</option>
+                  </select>
+                  <input
+                    value={(funcall reg-name)}
+                    onInput={(lambda (ev) (funcall set-reg-name (get (get ev :target) :value)))}
+                    placeholder="显示名称"
+                    class="min-w-0 flex-1 rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base px-2 py-1 text-[11.5px] text-v2-text-text-base"
+                  />
+                  <button
+                    type="button"
+                    data-testid="collab-register-actor-btn"
+                    onClick={(lambda (_ev)
+                                (call-opt1 (get props :onRegisterActor)
+                                           (js-object
+                                             :kind (funcall reg-kind)
+                                             :displayName (funcall reg-name)
+                                             :capabilities (split-caps (funcall reg-caps))
+                                             :state "waiting_task")))}
+                    class="rounded-lg bg-v2-background-bg-accent px-2.5 py-1 text-[11px] font-medium text-v2-text-text-on-accent"
+                  >
+                    注册
+                  </button>
+                </div>
+                <input
+                  value={(funcall reg-caps)}
+                  onInput={(lambda (ev) (funcall set-reg-caps (get (get ev :target) :value)))}
+                  placeholder="能力标签（逗号分隔）"
+                  class="w-full rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base px-2 py-1 text-[11px] text-v2-text-text-muted"
+                />
+                <Show when={(not (nullish? (get (funcall status) :actor)))}>
+                  <div class="flex flex-wrap gap-1 pt-1">
+                    <For each={ACTOR_STATES}>
+                      {(lambda (st _i)
+                        <button
+                          type="button"
+                          onClick={(lambda (_ev) (call-opt1 (get props :onSetActorState) (st)))}
+                          class={(str "rounded-md border px-2 py-0.5 text-[10.5px] "
+                                      (if (= (get (get (funcall status) :actor) :state) (st))
+                                        "border-v2-background-bg-accent bg-v2-background-bg-accent/15 text-v2-text-text-accent"
+                                        "border-v2-border-border-muted text-v2-text-text-faint hover:text-v2-text-text-base"))}
+                        >
+                          {(format_collab_state_label (st))}
+                        </button>)}
+                    </For>
+                  </div>
+                </Show>
+              </div>
+
+              <Show when={(= (js-length (funcall actors)) 0)}>
+                <div class="py-6 text-center text-[11.5px] text-v2-text-text-faint">暂无在线协作者</div>
+              </Show>
+              <Show when={(> (js-length (funcall actors)) 0)}>
+                <div class="space-y-2">
+                  <For each={(funcall actors)} key={(lambda (a _i) (get a :actor_id))}>
+                    {(lambda (actor _i)
+                      <div class="rounded-xl border border-v2-border-border-muted bg-v2-background-bg-layer-01/50 px-3 py-2">
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="font-medium text-v2-text-text-base">{(get (actor) :display_name)}</span>
+                          <span class="rounded bg-v2-background-bg-base px-1.5 py-0.5 text-[10px] text-v2-text-text-muted">
+                            {(str (get (actor) :kind) " · " (format_collab_state_label (get (actor) :state)))}
+                          </span>
+                        </div>
+                        <Show when={(not (nullish? (get (actor) :current_task)))}>
+                          <div class="mt-1 text-[11px] text-v2-text-text-muted">
+                            {(str "当前任务: " (get (actor) :current_task))}
+                          </div>
+                        </Show>
+                        <Show when={(> (js-length (or (get (actor) :capabilities) (js-array))) 0)}>
+                          <div class="mt-1 flex flex-wrap gap-1">
+                            <For each={(or (get (actor) :capabilities) (js-array))}>
+                              {(lambda (cap _ci)
+                                <span class="rounded bg-v2-background-bg-base px-1.5 py-0.5 text-[10px] text-v2-text-text-faint">
+                                  {(cap)}
+                                </span>)}
+                            </For>
+                          </div>
+                        </Show>
+                      </div>)}
+                  </For>
+                </div>
+              </Show>
+            </div>
+          </Show>
+
+          <Show when={(= (funcall active-tab) "broadcasts")}>
+            <div class="space-y-3">
+              <div class="space-y-2 rounded-xl border border-v2-border-border-muted bg-v2-background-bg-layer-01/60 p-2.5">
+                <div class="text-[11px] font-medium text-v2-text-text-base">发布任务广播</div>
+                <input
+                  data-testid="collab-broadcast-title"
+                  value={(funcall brd-title)}
+                  onInput={(lambda (ev) (funcall set-brd-title (get (get ev :target) :value)))}
+                  placeholder="任务标题"
+                  class="w-full rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base px-2 py-1 text-[11.5px] text-v2-text-text-base"
+                />
+                <textarea
+                  rows="2"
+                  data-testid="collab-broadcast-summary"
+                  value={(funcall brd-summary)}
+                  onInput={(lambda (ev) (funcall set-brd-summary (get (get ev :target) :value)))}
+                  placeholder="任务描述与所需能力"
+                  class="w-full rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base px-2 py-1 text-[11.5px] text-v2-text-text-base"
+                />
+                <button
+                  type="button"
+                  data-testid="collab-broadcast-submit"
+                  onClick={(lambda (_ev)
+                              (let ((title (js-call (funcall brd-title) :trim))
+                                    (sum (js-call (funcall brd-summary) :trim)))
+                                (when (> (js-length title) 0)
+                                  (call-opt1 (get props :onCreateBroadcast)
+                                             (js-object :title title :summary (if (> (js-length sum) 0) sum title)))
+                                  (funcall set-brd-title "")
+                                  (funcall set-brd-summary ""))))}
+                  class="rounded-lg bg-v2-background-bg-accent px-3 py-1 text-[11px] font-medium text-v2-text-text-on-accent"
+                >
+                  发布广播
+                </button>
+              </div>
+
+              <Show when={(= (js-length (funcall broadcasts)) 0)}>
+                <div class="py-6 text-center text-[11.5px] text-v2-text-text-faint">暂无任务广播</div>
+              </Show>
+              <Show when={(> (js-length (funcall broadcasts)) 0)}>
+                <div class="space-y-2">
+                  <For each={(funcall broadcasts)} key={(lambda (b _i) (get b :broadcast_id))}>
+                    {(lambda (brd _i)
+                      <div class="rounded-xl border border-v2-border-border-muted bg-v2-background-bg-layer-01/50 px-3 py-2">
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="font-medium text-v2-text-text-base">{(get (brd) :title)}</span>
+                          <span class="rounded bg-v2-background-bg-base px-1.5 py-0.5 text-[10px] text-v2-text-text-muted">
+                            {(format_collab_state_label (get (brd) :state))}
+                          </span>
+                        </div>
+                        <div class="mt-1 text-[11px] text-v2-text-text-muted">{(get (brd) :summary)}</div>
+                        <div class="mt-2 flex items-center justify-between text-[10.5px] text-v2-text-text-faint">
+                          <span>
+                            {(if (get (brd) :claimed_by)
+                              (str "认领者: " (get (brd) :claimed_by))
+                              (str "发起者: " (get (brd) :from_actor)))}
+                          </span>
+                          <Show when={(= (get (brd) :state) "open")}>
+                            <button
+                              type="button"
+                              onClick={(lambda (_ev) (call-opt1 (get props :onClaimBroadcast) (get (brd) :broadcast_id)))}
+                              class="rounded-md bg-v2-background-bg-accent px-2 py-0.5 text-[10.5px] font-medium text-v2-text-text-on-accent"
+                            >
+                              认领
+                            </button>
+                          </Show>
+                        </div>
+                      </div>)}
+                  </For>
+                </div>
+              </Show>
+            </div>
+          </Show>
+
+          <Show when={(= (funcall active-tab) "processes")}>
+            <div class="space-y-3">
+              <div class="space-y-2 rounded-xl border border-v2-border-border-muted bg-v2-background-bg-layer-01/60 p-2.5">
+                <div class="text-[11px] font-medium text-v2-text-text-base">新建公开开发过程</div>
+                <input
+                  value={(funcall proc-title)}
+                  onInput={(lambda (ev) (funcall set-proc-title (get (get ev :target) :value)))}
+                  placeholder="过程标题"
+                  class="w-full rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base px-2 py-1 text-[11.5px] text-v2-text-text-base"
+                />
+                <input
+                  value={(funcall proc-summary)}
+                  onInput={(lambda (ev) (funcall set-proc-summary (get (get ev :target) :value)))}
+                  placeholder="阶段摘要"
+                  class="w-full rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base px-2 py-1 text-[11.5px] text-v2-text-text-base"
+                />
+                <div class="flex items-center justify-between gap-2">
+                  <select
+                    value={(funcall proc-vis)}
+                    onChange={(lambda (ev) (funcall set-proc-vis (get (get ev :target) :value)))}
+                    class="rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base px-2 py-1 text-[11px] text-v2-text-text-base"
+                  >
+                    <option value="team">团队可见</option>
+                    <option value="participants">仅参与者</option>
+                    <option value="private">仅自己</option>
+                    <option value="public">公开</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={(lambda (_ev)
+                                (let ((title (js-call (funcall proc-title) :trim))
+                                      (sum (js-call (funcall proc-summary) :trim)))
+                                  (when (> (js-length title) 0)
+                                    (call-opt1 (get props :onShareProcess)
+                                               (js-object
+                                                 :title title
+                                                 :summary (if (> (js-length sum) 0) sum title)
+                                                 :visibility (funcall proc-vis)
+                                                 :state "working"))
+                                    (funcall set-proc-title "")
+                                    (funcall set-proc-summary ""))))}
+                    class="rounded-lg bg-v2-background-bg-accent px-3 py-1 text-[11px] font-medium text-v2-text-text-on-accent"
+                  >
+                    发布过程
+                  </button>
+                </div>
+              </div>
+
+              <Show when={(not (nullish? (funcall selected-proc)))}>
+                <div class="space-y-2 rounded-xl border border-v2-border-border-focus bg-v2-background-bg-layer-01/80 p-3">
+                  <div class="flex items-center justify-between">
+                    <span class="font-semibold text-v2-text-text-base">{(get (funcall selected-proc) :title)}</span>
+                    <button
+                      type="button"
+                      onClick={(lambda (_ev) (call-opt0 (get props :onClearSelectedProcess)))}
+                      class="text-[10.5px] text-v2-text-text-faint hover:text-v2-text-text-base"
+                    >
+                      返回列表
+                    </button>
+                  </div>
+                  <div class="text-[11px] text-v2-text-text-muted">{(get (funcall selected-proc) :summary)}</div>
+                  <div class="space-y-1.5 border-l-2 border-v2-border-border-muted pl-2.5">
+                    <For each={(or (get (funcall selected-proc) :steps) (js-array))}>
+                      {(lambda (st _si)
+                        <div>
+                          <div class="text-[11px] font-medium text-v2-text-text-base">
+                            {(str "#" (get (st) :seq) " " (get (st) :title) " (" (get (st) :status) ")")}
+                          </div>
+                          <Show when={(not (nullish? (get (st) :detail)))}>
+                            <div class="text-[10.5px] text-v2-text-text-muted">{(get (st) :detail)}</div>
+                          </Show>
+                        </div>)}
+                    </For>
+                  </div>
+                  <div class="flex gap-1.5 pt-1">
+                    <input
+                      value={(funcall step-title)}
+                      onInput={(lambda (ev) (funcall set-step-title (get (get ev :target) :value)))}
+                      placeholder="追加进展步骤"
+                      class="min-w-0 flex-1 rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base px-2 py-1 text-[11px] text-v2-text-text-base"
+                    />
+                    <button
+                      type="button"
+                      onClick={(lambda (_ev)
+                                  (let ((title (js-call (funcall step-title) :trim))
+                                        (detail (js-call (funcall step-detail) :trim))
+                                        (pid (get (funcall selected-proc) :process_id)))
+                                    (when (> (js-length title) 0)
+                                      (call-opt4 (get props :onAppendProcessStep)
+                                                 pid
+                                                 title
+                                                 (if (> (js-length detail) 0) detail nil)
+                                                 "done")
+                                      (funcall set-step-title "")
+                                      (funcall set-step-detail ""))))}
+                      class="rounded-lg bg-v2-background-bg-accent px-2.5 py-1 text-[10.5px] font-medium text-v2-text-text-on-accent"
+                    >
+                      记录步骤
+                    </button>
+                  </div>
+                </div>
+              </Show>
+
+              <Show when={(= (js-length (funcall processes)) 0)}>
+                <div class="py-6 text-center text-[11.5px] text-v2-text-text-faint">暂无可见过程记录</div>
+              </Show>
+              <Show when={(> (js-length (funcall processes)) 0)}>
+                <div class="space-y-2">
+                  <For each={(funcall processes)} key={(lambda (p _i) (get p :process_id))}>
+                    {(lambda (proc _i)
+                      <button
+                        type="button"
+                        onClick={(lambda (_ev) (call-opt1 (get props :onOpenProcess) (get (proc) :process_id)))}
+                        class="w-full rounded-xl border border-v2-border-border-muted bg-v2-background-bg-layer-01/50 px-3 py-2 text-left hover:bg-v2-overlay-simple-overlay-hover"
+                      >
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="font-medium text-v2-text-text-base">{(get (proc) :title)}</span>
+                          <span class="text-[10px] text-v2-text-text-faint">
+                            {(str (get (proc) :visibility) " · " (js-length (or (get (proc) :steps) (js-array))) " 步")}
+                          </span>
+                        </div>
+                        <div class="mt-1 truncate text-[11px] text-v2-text-text-muted">{(get (proc) :summary)}</div>
+                      </button>)}
+                  </For>
+                </div>
+              </Show>
+            </div>
+          </Show>
+
+          <Show when={(= (funcall active-tab) "handoffs")}>
+            <div class="space-y-3">
+              <div class="space-y-2 rounded-xl border border-v2-border-border-muted bg-v2-background-bg-layer-01/60 p-2.5">
+                <div class="text-[11px] font-medium text-v2-text-text-base">发起任务交接</div>
+                <input
+                  value={(funcall hof-title)}
+                  onInput={(lambda (ev) (funcall set-hof-title (get (get ev :target) :value)))}
+                  placeholder="交接标题"
+                  class="w-full rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base px-2 py-1 text-[11.5px] text-v2-text-text-base"
+                />
+                <textarea
+                  rows="2"
+                  value={(funcall hof-summary)}
+                  onInput={(lambda (ev) (funcall set-hof-summary (get (get ev :target) :value)))}
+                  placeholder="交接上下文、已完成内容与下一步"
+                  class="w-full rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base px-2 py-1 text-[11.5px] text-v2-text-text-base"
+                />
+                <input
+                  value={(funcall hof-cwd)}
+                  onInput={(lambda (ev) (funcall set-hof-cwd (get (get ev :target) :value)))}
+                  placeholder="可选: 本地仓库目录（导入/应用脱敏 Git 补丁）"
+                  class="w-full rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base px-2 py-1 text-[11.5px] text-v2-text-text-base"
+                />
+                <button
+                  type="button"
+                  onClick={(lambda (_ev)
+                              (let ((title (js-call (funcall hof-title) :trim))
+                                    (sum (js-call (funcall hof-summary) :trim))
+                                    (cwd (js-call (funcall hof-cwd) :trim)))
+                                (when (> (js-length title) 0)
+                                  (call-opt1 (get props :onCreateHandoff)
+                                             (js-object
+                                               :title title
+                                               :summary (if (> (js-length sum) 0) sum title)
+                                               :cwd (if (> (js-length cwd) 0) cwd nil)))
+                                  (funcall set-hof-title "")
+                                  (funcall set-hof-summary ""))))}
+                  class="rounded-lg bg-v2-background-bg-accent px-3 py-1 text-[11px] font-medium text-v2-text-text-on-accent"
+                >
+                  创建交接
+                </button>
+              </div>
+
+              <Show when={(= (js-length (funcall handoffs)) 0)}>
+                <div class="py-6 text-center text-[11.5px] text-v2-text-text-faint">暂无任务交接</div>
+              </Show>
+              <Show when={(> (js-length (funcall handoffs)) 0)}>
+                <div class="space-y-2">
+                  <For each={(funcall handoffs)} key={(lambda (h _i) (get h :handoff_id))}>
+                    {(lambda (hof _i)
+                      <div class="rounded-xl border border-v2-border-border-muted bg-v2-background-bg-layer-01/50 px-3 py-2">
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="font-medium text-v2-text-text-base">{(get (hof) :title)}</span>
+                          <span class="rounded bg-v2-background-bg-base px-1.5 py-0.5 text-[10px] text-v2-text-text-muted">
+                            {(format_collab_state_label (get (hof) :state))}
+                          </span>
+                        </div>
+                        <div class="mt-1 text-[11px] text-v2-text-text-muted">{(get (hof) :summary)}</div>
+                        <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                          <Show when={(= (get (hof) :state) "open")}>
+                            <button
+                              type="button"
+                              onClick={(lambda (_ev) (call-opt1 (get props :onAcceptHandoff) (get (hof) :handoff_id)))}
+                              class="rounded-md bg-v2-background-bg-accent px-2 py-0.5 text-[10.5px] font-medium text-v2-text-text-on-accent"
+                            >
+                              接收交接
+                            </button>
+                          </Show>
+                          <Show when={(and (not (nullish? (get (hof) :patch_artifact_id))) (> (js-length (js-call (funcall hof-cwd) :trim)) 0))}>
+                            <button
+                              type="button"
+                              onClick={(lambda (_ev)
+                                          (call-opt2 (get props :onApplyHandoffPatch)
+                                                     (get (hof) :handoff_id)
+                                                     (js-call (funcall hof-cwd) :trim)))}
+                              class="rounded-md border border-v2-border-border-muted px-2 py-0.5 text-[10.5px] text-v2-text-text-base hover:bg-v2-overlay-simple-overlay-hover"
+                            >
+                              应用补丁到目录
+                            </button>
+                          </Show>
+                        </div>
+                      </div>)}
+                  </For>
+                </div>
+              </Show>
+            </div>
+          </Show>
+
+          <Show when={(= (funcall active-tab) "settings")}>
+            <div class="space-y-2.5 rounded-xl border border-v2-border-border-muted bg-v2-background-bg-layer-01/60 p-3">
+              <div class="text-[12px] font-medium text-v2-text-text-base">协作 Hub 连接配置</div>
+              <input
+                value={(funcall effective-hub-url)}
+                onInput={(lambda (ev) (funcall set-hub-url-input (get (get ev :target) :value)))}
+                placeholder="https://hub.example.com"
+                class="w-full rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base px-2.5 py-1.5 font-mono text-[11px] text-v2-text-text-base"
+              />
+              <input
+                type="password"
+                value={(funcall token-input)}
+                onInput={(lambda (ev) (funcall set-token-input (get (get ev :target) :value)))}
+                placeholder="输入个人访问令牌 (hacos_pat_...)"
+                class="w-full rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base px-2.5 py-1.5 font-mono text-[11px] text-v2-text-text-base"
+              />
+              <button
+                type="button"
+                onClick={(lambda (_ev)
+                            (let ((url (js-call (funcall effective-hub-url) :trim))
+                                  (tok (js-call (funcall token-input) :trim)))
+                              (when (and (> (js-length url) 0) (> (js-length tok) 0))
+                                (call-opt2 (get props :onConfigureHub) url tok)
+                                (funcall set-token-input ""))))}
+                class="rounded-lg bg-v2-background-bg-accent px-3 py-1.5 text-[11.5px] font-medium text-v2-text-text-on-accent"
+              >
+                保存并验证连接
+              </button>
+            </div>
+          </Show>
+        </div>
+      </div>))
+
+  (export CollabDrawerElx))

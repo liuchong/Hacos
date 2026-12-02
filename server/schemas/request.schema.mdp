@@ -1,0 +1,20 @@
+# Sections
+
+| name | kind | required | additional |
+| --- | --- | --- | --- |
+| Request | object | true | false |
+
+# Request
+
+| name | type | required | enum | max_len |
+| --- | --- | --- | --- | --- |
+| mdp | string | true | 1.1 | 16 |
+| request_id | string | true | | 128 |
+| from_actor | string | true | | 128 |
+| to_actor | string | true | | 128 |
+| title | string | true | | 200 |
+| summary | string | true | | 2000 |
+| priority | string | false | low, normal, high, urgent | 16 |
+| state | string | true | pending, accepted, done, cancelled | 32 |
+| reply_hint | string | false | | 256 |
+| created_at | string | true | | 64 |

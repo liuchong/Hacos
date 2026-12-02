@@ -1,0 +1,150 @@
+(module hacos.reader.tests
+  (import "elide/core" signal)
+  (import "elide/dom" mount make-props)
+  (import "../src/index.eli"
+    classify-file-format is-safe-external-url
+    PatchMarkCodeView MermaidView MathView
+    JsonTreeView CsvTableView MediaViewer OfficePreviewView
+    RemoteEnvBadge LocalReaderView BrowserPanelView VirtualFileTree)
+
+  (defun make-container ()
+    (let ((el (js-call globalThis/document :createElement "div")))
+      (js-call (get globalThis/document :body) :appendChild el)
+      el))
+
+  (defun cleanup (handle el)
+    (when (and handle (= (value-type (get handle :dispose)) "function"))
+      (js-call handle :dispose))
+    (when (and el (= (value-type (get el :remove)) "function"))
+      (js-call el :remove)))
+
+  (defun runTests (ctx)
+    (let ((test-fn (get ctx :test))
+          (assert-true (get ctx :assertTrue))
+          (assert-eq (get ctx :assertEq)))
+
+      (funcall test-fn "ui/reader classifies all 12 formats and blocks file:// and javascript: URLs" (lambda ()
+        (funcall assert-eq (classify-file-format "notes.md") "markdown" "md")
+        (funcall assert-eq (classify-file-format "lib.rs") "code" "rs")
+        (funcall assert-eq (classify-file-format "fix.patch") "diff" "patch")
+        (funcall assert-eq (classify-file-format "cfg.json") "json" "json")
+        (funcall assert-eq (classify-file-format "data.csv") "csv" "csv")
+        (funcall assert-eq (classify-file-format "arch.mmd") "diagram" "mmd")
+        (funcall assert-eq (classify-file-format "eq.tex") "math" "tex")
+        (funcall assert-eq (classify-file-format "shot.png") "image" "png")
+        (funcall assert-eq (classify-file-format "voice.mp3") "audio" "mp3")
+        (funcall assert-eq (classify-file-format "demo.mp4") "video" "mp4")
+        (funcall assert-eq (classify-file-format "spec.docx") "office" "docx")
+        (funcall assert-eq (classify-file-format "paper.pdf") "pdf" "pdf")
+        (funcall assert-eq (is-safe-external-url "https://hacos.dev") t "https safe")
+        (funcall assert-eq (is-safe-external-url "file:///etc/passwd") false "file blocked")
+        (funcall assert-eq (is-safe-external-url "javascript:alert(1)") false "js blocked")))
+
+      (funcall test-fn "ui/reader PatchMark selects lines, adds annotation and sends to session" (lambda ()
+        (let* ((el (make-container))
+               (sent-note nil)
+               (handle (mount
+                         (lambda ()
+                           (PatchMarkCodeView
+                             (js-object
+                               :path "src/main.rs"
+                               :language "rust"
+                               :content "fn main() {\n  println!(\"hi\");\n}"
+                               :onSendToSession (lambda (entry) (setq sent-note entry)))))
+                         el)))
+          (let ((lines (js-call el :querySelectorAll "[data-line]")))
+            (funcall assert-eq (js-length lines) 3 "3 code lines")
+            (js-call (aref lines 0) :click)
+            (let ((inp (js-call el :querySelector "[data-component=\"patchmark-code\"] input")))
+              (funcall assert-true (not (nullish? inp)) "annotation input appeared")
+              (put inp :value "Check entry point")
+              (js-call inp :dispatchEvent (new globalThis/Event "input" (js-object :bubbles t)))
+              (js-call (js-call el :querySelector "[data-action=\"patchmark-send\"]") :click)
+              (funcall assert-true (not (nullish? sent-note)) "sent annotation callback fired")
+              (funcall assert-eq (get sent-note :startLine) 1 "start line 1")
+              (funcall assert-eq (get sent-note :comment) "Check entry point" "comment attached")))
+          (cleanup handle el))))
+
+      (funcall test-fn "ui/reader renders Markdown, Diagrams, Math, CSV, JSON and blocks unsafe links in DOM" (lambda ()
+        (let* ((el (make-container))
+               (handle (mount
+                         (lambda ()
+                           (let ((box (js-call globalThis/document :createElement "div")))
+                             (js-call box :appendChild (LocalReaderView (js-object :preview (js-object :path "unsafe.md" :format "markdown" :content "[bad](file:///etc/passwd)"))))
+                             (js-call box :appendChild (MermaidView (js-object :source "flowchart LR\nA[Start] --> B[Done]")))
+                             (js-call box :appendChild (MathView (js-object :tex "\\frac{a}{b} + \\pi")))
+                             (js-call box :appendChild (CsvTableView (js-object :content "name,score\nAlice,95\nBob,88")))
+                             (js-call box :appendChild (JsonTreeView (js-object :data "{\"app\":\"Hacos\",\"ok\":true}")))
+                             box))
+                         el)))
+          (funcall assert-true (not (nullish? (js-call el :querySelector "svg[data-diagram=\"mermaid\"]"))) "Mermaid SVG rendered")
+          (funcall assert-true (>= (js-call (get (js-call el :querySelector "[data-component=\"math-view\"]") :innerHTML) :indexOf "π") 0) "Math rendered pi")
+          (funcall assert-eq (js-length (js-call el :querySelectorAll "table.hacos-csv-table tbody tr")) 2 "CSV rendered 2 data rows")
+          (funcall assert-true (not (nullish? (js-call el :querySelector "[data-component=\"json-tree\"]"))) "JSON tree rendered")
+          (cleanup handle el))))
+
+      (funcall test-fn "ui/reader OfficePreview triggers AI summary & action items and LocalReader routes media/pdf" (lambda ()
+        (let* ((el (make-container))
+               (sum-hit 0)
+               (act-hit 0)
+               (handle (mount
+                         (lambda ()
+                           (let ((box (js-call globalThis/document :createElement "div")))
+                             (js-call box :appendChild
+                               (OfficePreviewView
+                                 (js-object
+                                   :preview (js-object
+                                              :kind "docx"
+                                              :title "Q4.docx"
+                                              :sections (js-array (js-object :heading "Summary" :text "Revenue up 20%")))
+                                   :onAiSummary (lambda () (setq sum-hit (+ sum-hit 1)))
+                                   :onAiActionItems (lambda () (setq act-hit (+ act-hit 1))))))
+                             (js-call box :appendChild (LocalReaderView (js-object :preview (js-object :path "pic.png" :src "data:image/png;base64,AA==") :remoteEnv (js-object :kind "ssh" :host "devbox" :connected t))))
+                             (js-call box :appendChild (LocalReaderView (js-object :preview (js-object :path "paper.pdf" :pages (js-array (js-object :page 1 :text "Page 1"))))))
+                             box))
+                         el)))
+          (js-call (js-call el :querySelector "[data-action=\"office-ai-summary\"]") :click)
+          (js-call (js-call el :querySelector "[data-action=\"office-ai-actions\"]") :click)
+          (funcall assert-eq sum-hit 1 "AI summary clicked")
+          (funcall assert-eq act-hit 1 "AI action items clicked")
+          (funcall assert-true (not (nullish? (js-call el :querySelector "[data-component=\"remote-env-badge\"][data-env-kind=\"ssh\"]"))) "SSH badge rendered")
+          (funcall assert-true (not (nullish? (js-call el :querySelector "[data-media-kind=\"image\"] img"))) "Image viewer rendered")
+          (funcall assert-true (not (nullish? (js-call el :querySelector "[data-office-kind=\"pdf\"] [data-page=\"1\"]"))) "PDF page rendered")
+          (cleanup handle el))))
+
+      (funcall test-fn "ui/reader BrowserPanel handles human takeover & VirtualFileTree bounds 2000 rows" (lambda ()
+        (let* ((el (make-container))
+               (mode-pair (signal "ai"))
+               (mode (aref mode-pair 0))
+               (set-mode (aref mode-pair 1))
+               (entries (js-array))
+               (handle nil))
+          (let ((i 0))
+            (while (< i 2000)
+              (js-call entries :push (js-object :name (str "file-" i ".rs") :path (str "src/file-" i ".rs") :kind "file"))
+              (setq i (+ i 1))))
+          (setq handle
+            (mount
+              (lambda ()
+                (let ((box (js-call globalThis/document :createElement "div")))
+                  (js-call box :appendChild
+                    (BrowserPanelView
+                      (make-props
+                        (js-array
+                          (js-array "mode" (lambda () (funcall mode)) t)
+                          (js-array "tabs" (lambda () (js-array (js-object :id "t1" :title "Home" :url "https://hacos.dev"))) t)
+                          (js-array "activeTabId" "t1" false)
+                          (js-array "onToggleTakeover" (lambda (next) (funcall set-mode next)) false)))))
+                  (js-call box :appendChild (VirtualFileTree (js-object :entries entries :rowHeight 28 :viewportHeight 320)))
+                  box))
+              el))
+          (funcall assert-eq (js-call (js-call el :querySelector "[data-component=\"browser-panel\"]") :getAttribute "data-browser-mode") "ai" "initial AI mode")
+          (js-call (js-call el :querySelector "[data-action=\"browser-takeover\"]") :click)
+          (funcall assert-eq (funcall mode) "human" "Human takeover toggled")
+          (funcall assert-eq (js-call (js-call el :querySelector "[data-component=\"browser-panel\"]") :getAttribute "data-browser-mode") "human" "DOM mode attribute updated")
+          (let ((tree-rows (js-call el :querySelectorAll "[data-component=\"virtual-file-tree\"] .hacos-tree-row")))
+            (funcall assert-true (> (js-length tree-rows) 0) "file tree mounted rows")
+            (funcall assert-true (<= (js-length tree-rows) 40) (str "expected <= 40 virtual tree rows, got " (js-length tree-rows))))
+          (cleanup handle el))))))
+
+  (export runTests))

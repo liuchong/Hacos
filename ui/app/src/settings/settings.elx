@@ -1,0 +1,120 @@
+(module hacos.app.settings.view
+  (import "elide/core" signal)
+  (import "elide/dom" For Show)
+  (import "./schema.eli" SETTINGS_SECTIONS search-settings)
+  (import "./automations.elx" SettingsAutomationsElx)
+
+  (defun SettingsView (props)
+    (let* ((store (get props :store))
+           (sec-pair (signal (or (get props :initialSection) "all")))
+           (section (aref sec-pair 0))
+           (set-section (aref sec-pair 1))
+           (q-pair (signal ""))
+           (query (aref q-pair 0))
+           (set-query (aref q-pair 1))
+           (items (lambda () (search-settings (funcall query) (funcall section))))
+           (vals (lambda () (if store (funcall (get store :settings)) (js-object))))
+           (locales (lambda () (or (and store (get (get store :i18n) :availableLocales)) (js-array "zh" "en")))))
+      <div data-component="settings-view" class="hacos-settings-view">
+        <aside class="hacos-settings-nav">
+          <input
+            type="text"
+            data-testid="settings-search"
+            placeholder="搜索全部 38 项设置..."
+            value={(funcall query)}
+            onInput={(lambda (ev) (funcall set-query (get (get ev :target) :value)))}
+            class="hacos-input mb-2 w-full"
+          />
+          <button
+            type="button"
+            data-settings-section="all"
+            class={(if (= (funcall section) "all") "hacos-settings-tab active" "hacos-settings-tab")}
+            onClick={(lambda (_ev) (funcall set-section "all"))}
+          >全部设置</button>
+          <For each={SETTINGS_SECTIONS} key={(lambda (s _i) (get s :id))}>
+            {(lambda (sec _i)
+              <button
+                type="button"
+                data-settings-section={(get (funcall sec) :id)}
+                class={(if (= (funcall section) (get (funcall sec) :id)) "hacos-settings-tab active" "hacos-settings-tab")}
+                onClick={(lambda (_ev) (funcall set-section (get (funcall sec) :id)))}
+              >{(get (funcall sec) :label)}</button>)}
+          </For>
+        </aside>
+
+        <div class="hacos-settings-body">
+          <div class="hacos-settings-header">
+            <h2 class="text-base font-semibold">工作区设置</h2>
+            <span class="text-xs opacity-70">{(str (js-length (funcall items)) " 项配置")}</span>
+          </div>
+
+          <div class="hacos-settings-list">
+            <For each={items} key={(lambda (it _i) (get it :key))}>
+              {(lambda (item _i)
+                (let* ((k (get (funcall item) :key))
+                       (tp (get (funcall item) :type))
+                       (cur (lambda () (aref (funcall vals) k)))
+                       (opts (if (= k "general.language") (funcall locales) (or (get (funcall item) :options) (js-array)))))
+                  <div data-setting-key={k} class="hacos-setting-row">
+                    <div>
+                      <div class="text-xs font-medium">{(get (funcall item) :label)}</div>
+                      <div class="text-[11px] font-mono opacity-60">{k}</div>
+                    </div>
+                    <div>
+                      {(cond
+                         ((= tp "boolean")
+                           <input
+                             type="checkbox"
+                             data-setting-input={k}
+                             checked={(not (not (funcall cur)))}
+                             onChange={(lambda (ev)
+                                         (when store
+                                           (js-call store :updateSetting k (not (not (get (get ev :target) :checked))))))}
+                           />)
+                         ((= tp "select")
+                           <select
+                             data-setting-input={k}
+                             value={(str (or (funcall cur) (get (funcall item) :default)))}
+                             class="hacos-select-native"
+                             onChange={(lambda (ev)
+                                         (when store
+                                           (js-call store :updateSetting k (get (get ev :target) :value))))}
+                           >
+                             <For each={opts}>
+                               {(lambda (opt _oi) <option value={(funcall opt)}>{(funcall opt)}</option>)}
+                             </For>
+                           </select>)
+                         ((= tp "number")
+                           <input
+                             type="number"
+                             data-setting-input={k}
+                             value={(str (or (funcall cur) (get (funcall item) :default)))}
+                             class="hacos-input w-24"
+                             onInput={(lambda (ev)
+                                         (when store
+                                           (js-call store :updateSetting k (globalThis/Number (get (get ev :target) :value)))))}
+                           />)
+                         (t
+                           <input
+                             type="text"
+                             data-setting-input={k}
+                             value={(str (or (funcall cur) (get (funcall item) :default)))}
+                             class="hacos-input w-36 font-mono"
+                             onInput={(lambda (ev)
+                                         (when store
+                                           (js-call store :updateSetting k (get (get ev :target) :value))))}
+                           />))}
+                    </div>
+                  </div>))}
+            </For>
+          </div>
+
+          <Show when={(or (= (funcall section) "all") (= (funcall section) "automations"))}>
+            <div class="mt-5">
+              <SettingsAutomationsElx store={store} />
+            </div>
+          </Show>
+        </div>
+      </div>))
+
+  (export SettingsView))

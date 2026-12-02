@@ -1,0 +1,36 @@
+(module hacos.build.fs_walk
+  (import "node:fs" existsSync readdirSync readFileSync)
+  (import "node:path" join resolve dirname)
+
+  (defun find-repo-root (start-dir)
+    (loop ((cur (resolve (or start-dir (process/cwd)))))
+      (cond
+        ((existsSync (join cur "hacos.manifest.toml")) cur)
+        ((= cur (dirname cur)) (process/cwd))
+        (t (recur (dirname cur))))))
+
+  (defun walk-files (dir-path ext-list)
+    (let ((results (js-array)))
+      (when (existsSync dir-path)
+        (let ((stack (js-array dir-path)))
+          (while (> (js-length stack) 0)
+            (let* ((cur (js-call stack :pop))
+                   (entries (readdirSync cur (js-object :withFileTypes t))))
+              (js-call entries :sort (lambda (a b) (js-call (get a :name) :localeCompare (get b :name))))
+              (js-call entries :forEach (lambda (entry)
+                (let ((name (get entry :name)))
+                  (when (not (or (= name "node_modules") (= name "target") (= name "dist") (= name "dist-mobile") (= name ".git")))
+                    (let ((full (join cur name)))
+                      (cond
+                        ((js-call entry :isDirectory)
+                          (js-call stack :push full))
+                        ((js-call entry :isFile)
+                          (when (or (nullish? ext-list)
+                                    (js-call ext-list :some (lambda (ext) (js-call name :endsWith ext))))
+                            (js-call results :push full)))))))))))))
+      results))
+
+  (defun read-json (file-path)
+    (JSON/parse (readFileSync file-path "utf8")))
+
+  (export find-repo-root walk-files read-json))

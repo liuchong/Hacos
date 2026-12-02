@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Hacos</string>
+    <string name="title_activity_main">Hacos</string>
+    <string name="package_name">dev.hacos.mobile</string>
+    <string name="custom_url_scheme">dev.hacos.mobile</string>
+</resources>

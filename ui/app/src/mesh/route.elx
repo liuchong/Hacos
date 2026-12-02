@@ -1,0 +1,46 @@
+(module hacos.app.mesh.route
+  (import "elide/core" signal)
+  (import "elide/dom" Show)
+  (import "./topology-canvas.elx" TopologyCanvas)
+  (import "./subscriptions-rules.elx" SubscriptionsRulesCenter)
+
+  (defun MeshRoute (props)
+    (let* ((tab-pair (signal (or (get props :initialTab) "canvas")))
+           (active-tab (js-nth 0 tab-pair))
+           (set-active-tab (js-nth 1 tab-pair)))
+      <div class="flex h-full min-h-0 flex-1 flex-col bg-v2-background-bg-base text-v2-text-text-base" data-testid="mesh-route-root">
+        <header class="flex items-center justify-between gap-4 border-b border-v2-border-border-muted px-4 py-2.5">
+          <div class="flex items-center gap-2">
+            <h1 class="text-sm font-semibold">协作网络与路由控制面</h1>
+            <div class="flex items-center gap-1 rounded-lg border border-v2-border-border-muted p-0.5 text-xs">
+              <button
+                type="button"
+                data-testid="mesh-subtab-canvas"
+                class={(if (= (funcall active-tab) "canvas") "hacos-btn hacos-btn-primary hacos-btn-xs" "hacos-btn hacos-btn-ghost hacos-btn-xs")}
+                onClick={(lambda (_ev) (funcall set-active-tab "canvas"))}
+              >拓扑画布</button>
+              <button
+                type="button"
+                data-testid="mesh-subtab-rules"
+                class={(if (= (funcall active-tab) "rules") "hacos-btn hacos-btn-primary hacos-btn-xs" "hacos-btn hacos-btn-ghost hacos-btn-xs")}
+                onClick={(lambda (_ev) (funcall set-active-tab "rules"))}
+              >订阅与规则</button>
+            </div>
+          </div>
+        </header>
+
+        <div class="flex min-h-0 flex-1">
+          <Show when={(= (funcall active-tab) "canvas")}>
+            <TopologyCanvas
+              meshClient={(get props :meshClient)}
+              onNavigate={(get props :onNavigate)}
+              initialGraph={(get props :initialGraph)}
+            />
+          </Show>
+          <Show when={(= (funcall active-tab) "rules")}>
+            <SubscriptionsRulesCenter meshClient={(get props :meshClient)} />
+          </Show>
+        </div>
+      </div>))
+
+  (export MeshRoute))

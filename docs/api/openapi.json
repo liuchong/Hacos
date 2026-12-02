@@ -1,0 +1,1247 @@
+{
+  "components": {
+    "schemas": {
+      "FilePreviewRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "offset": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "target_path": {
+            "type": "string"
+          },
+          "workspace_root": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "target_path"
+        ],
+        "type": "object"
+      },
+      "ImActionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "conversation_id": {
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "MdpAck": {
+        "properties": {
+          "ack_id": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "actor_id": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "created_at": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "accepted",
+              "rejected",
+              "done",
+              "noted"
+            ],
+            "maxLength": 32,
+            "type": "string"
+          },
+          "mdp": {
+            "enum": [
+              "1.1"
+            ],
+            "maxLength": 16,
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "target_id": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "target_kind": {
+            "enum": [
+              "request",
+              "broadcast",
+              "handoff"
+            ],
+            "maxLength": 32,
+            "type": "string"
+          }
+        },
+        "required": [
+          "mdp",
+          "ack_id",
+          "target_kind",
+          "target_id",
+          "actor_id",
+          "decision",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "MdpActor": {
+        "properties": {
+          "actor_id": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "current_task": {
+            "maxLength": 256,
+            "type": "string"
+          },
+          "display_name": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "heartbeat_ttl_sec": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "human",
+              "bot",
+              "agent",
+              "session",
+              "task"
+            ],
+            "maxLength": 32,
+            "type": "string"
+          },
+          "mdp": {
+            "enum": [
+              "1.1"
+            ],
+            "maxLength": 16,
+            "type": "string"
+          },
+          "provider": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "idle",
+              "working",
+              "waiting_input",
+              "waiting_task",
+              "handed_off",
+              "offline"
+            ],
+            "maxLength": 32,
+            "type": "string"
+          },
+          "team_id": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "updated_at": {
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "mdp",
+          "actor_id",
+          "kind",
+          "display_name",
+          "state",
+          "team_id",
+          "heartbeat_ttl_sec",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "MdpBroadcast": {
+        "properties": {
+          "broadcast_id": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "claimed_by": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "created_at": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "from_actor": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "lease_expires_at": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "mdp": {
+            "enum": [
+              "1.1"
+            ],
+            "maxLength": 16,
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "claimed",
+              "done",
+              "cancelled",
+              "expired"
+            ],
+            "maxLength": 32,
+            "type": "string"
+          },
+          "summary": {
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "team_id": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [
+          "mdp",
+          "broadcast_id",
+          "team_id",
+          "from_actor",
+          "title",
+          "summary",
+          "state",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "MdpCollab": {
+        "properties": {
+          "actor": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "presence",
+              "request",
+              "broadcast",
+              "process_share",
+              "handoff",
+              "ack"
+            ],
+            "maxLength": 32,
+            "type": "string"
+          },
+          "mdp": {
+            "enum": [
+              "1.1"
+            ],
+            "maxLength": 16,
+            "type": "string"
+          },
+          "ref": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "idle",
+              "working",
+              "waiting_input",
+              "waiting_task",
+              "handed_off",
+              "offline",
+              "open",
+              "claimed",
+              "done",
+              "accepted",
+              "cancelled",
+              "pending",
+              "expired"
+            ],
+            "maxLength": 32,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "url": {
+            "maxLength": 512,
+            "type": "string"
+          }
+        },
+        "required": [
+          "mdp",
+          "kind",
+          "ref",
+          "actor",
+          "state"
+        ],
+        "type": "object"
+      },
+      "MdpHandoff": {
+        "properties": {
+          "branch_hint": {
+            "maxLength": 256,
+            "type": "string"
+          },
+          "created_at": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "from_actor": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "handoff_id": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "mdp": {
+            "enum": [
+              "1.1"
+            ],
+            "maxLength": 16,
+            "type": "string"
+          },
+          "patch_artifact_id": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "process_id": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "repo_hint": {
+            "maxLength": 256,
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "accepted",
+              "cancelled"
+            ],
+            "maxLength": 32,
+            "type": "string"
+          },
+          "summary": {
+            "maxLength": 4000,
+            "type": "string"
+          },
+          "team_id": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "to_actor": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "visibility": {
+            "enum": [
+              "private",
+              "participants",
+              "team",
+              "public"
+            ],
+            "maxLength": 32,
+            "type": "string"
+          }
+        },
+        "required": [
+          "mdp",
+          "handoff_id",
+          "team_id",
+          "from_actor",
+          "title",
+          "summary",
+          "visibility",
+          "state",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "MdpProcess": {
+        "properties": {
+          "mdp": {
+            "enum": [
+              "1.1"
+            ],
+            "maxLength": 16,
+            "type": "string"
+          },
+          "owner_actor": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "process_id": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "idle",
+              "working",
+              "waiting_input",
+              "waiting_task",
+              "handed_off",
+              "done"
+            ],
+            "maxLength": 32,
+            "type": "string"
+          },
+          "summary": {
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "team_id": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "updated_at": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "visibility": {
+            "enum": [
+              "private",
+              "participants",
+              "team",
+              "public"
+            ],
+            "maxLength": 32,
+            "type": "string"
+          }
+        },
+        "required": [
+          "mdp",
+          "process_id",
+          "team_id",
+          "owner_actor",
+          "title",
+          "summary",
+          "visibility",
+          "state",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "MdpProcesssteps": {
+        "properties": {
+          "created_at": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "detail": {
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "seq": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "in_progress",
+              "done",
+              "blocked"
+            ],
+            "maxLength": 32,
+            "type": "string"
+          },
+          "step_id": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [
+          "step_id",
+          "seq",
+          "title",
+          "status",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "MdpRequest": {
+        "properties": {
+          "created_at": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "from_actor": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "mdp": {
+            "enum": [
+              "1.1"
+            ],
+            "maxLength": 16,
+            "type": "string"
+          },
+          "priority": {
+            "enum": [
+              "low",
+              "normal",
+              "high",
+              "urgent"
+            ],
+            "maxLength": 16,
+            "type": "string"
+          },
+          "reply_hint": {
+            "maxLength": 256,
+            "type": "string"
+          },
+          "request_id": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "accepted",
+              "done",
+              "cancelled"
+            ],
+            "maxLength": 32,
+            "type": "string"
+          },
+          "summary": {
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "to_actor": {
+            "maxLength": 128,
+            "type": "string"
+          }
+        },
+        "required": [
+          "mdp",
+          "request_id",
+          "from_actor",
+          "to_actor",
+          "title",
+          "summary",
+          "state",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "MeshRpcRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "op": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "op"
+        ],
+        "type": "object"
+      },
+      "PermissionReply": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "remember_scope": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "type": "object"
+      },
+      "PtySessionInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "pid": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "running"
+        ],
+        "type": "object"
+      },
+      "PtySpawnRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cols": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "command": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "rows": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "command",
+          "cwd",
+          "cols",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "QuestionReply": {
+        "additionalProperties": false,
+        "properties": {
+          "answers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "answers"
+        ],
+        "type": "object"
+      },
+      "SessionInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "role",
+          "mode",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "TurnRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "model_id": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "provider_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "prompt"
+        ],
+        "type": "object"
+      },
+      "WorkspaceEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "seq": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "ts_ms": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "ts_ms",
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      "WorkspaceInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "branch": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "is_git": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "root_path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "root_path",
+          "name",
+          "is_git"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Authoritative contract for hacosd HTTP, SSE, WebSocket and 5-UDS control interfaces",
+    "title": "Hacos Unified Workspace API",
+    "version": "1.0.0",
+    "x-hacos-schema-digest": "4077cccc680bc5a6"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/collab/rpc": {
+      "post": {
+        "operationId": "collab_request",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeshRpcRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Execute collaboration hub operation"
+      }
+    },
+    "/api/im/request": {
+      "post": {
+        "operationId": "im_request",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Execute Lark IM action"
+      }
+    },
+    "/api/rooms/rpc": {
+      "post": {
+        "operationId": "rooms_request",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeshRpcRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Execute shared AI room operation"
+      }
+    },
+    "/api/v1/events": {
+      "get": {
+        "operationId": "events_stream",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceEvent"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Subscribe to ordered workspace SSE event stream"
+      }
+    },
+    "/api/v1/pty": {
+      "get": {
+        "operationId": "pty_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PtySessionInfo"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "List active PTY sessions"
+      },
+      "post": {
+        "operationId": "pty_spawn",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PtySpawnRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PtySessionInfo"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Spawn persistent PTY session"
+      }
+    },
+    "/api/v1/reader/preview": {
+      "post": {
+        "operationId": "read_preview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilePreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Preview local file within workspace capability"
+      }
+    },
+    "/api/v1/sessions": {
+      "get": {
+        "operationId": "list_sessions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SessionInfo"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "List workspace sessions"
+      },
+      "post": {
+        "operationId": "create_session",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionInfo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Create workspace session"
+      }
+    },
+    "/api/v1/sessions/{id}": {
+      "get": {
+        "operationId": "get_session",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Get session detail"
+      }
+    },
+    "/api/v1/sessions/{id}/abort": {
+      "post": {
+        "operationId": "abort_session",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Abort running turn"
+      }
+    },
+    "/api/v1/sessions/{id}/permissions/{pid}/reply": {
+      "post": {
+        "operationId": "reply_permission",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PermissionReply"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Approve or deny pending permission request"
+      }
+    },
+    "/api/v1/sessions/{id}/prompt": {
+      "post": {
+        "operationId": "prompt_session",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TurnRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Run turn on session"
+      }
+    },
+    "/api/v1/sessions/{id}/questions/{qid}/reply": {
+      "post": {
+        "operationId": "reply_question",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionReply"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Answer interactive question request"
+      }
+    },
+    "/api/v1/workspaces": {
+      "get": {
+        "operationId": "list_workspaces",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkspaceInfo"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "List registered workspaces and worktrees"
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Daemon and gateway health check"
+      }
+    },
+    "/mesh/{op}": {
+      "post": {
+        "operationId": "mesh_rpc",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeshRpcRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Invoke GEPO 0.2 mesh operation"
+      }
+    }
+  }
+}

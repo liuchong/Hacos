@@ -1,0 +1,12 @@
+(module hacos.kit.markdown
+  (import "./markdown.eli" render-markdown-html)
+
+  (defun Markdown (props)
+    (let ((html (lambda () (render-markdown-html (get props :content)))))
+      <div
+        data-component="markdown"
+        class={(str "hacos-markdown " (or (get props :class) ""))}
+        innerHTML={(funcall html)}
+      />))
+
+  (export Markdown))

@@ -1,0 +1,125 @@
+(module hacos.reader.reader_view
+  (import "elide/core" signal)
+  (import "elide/dom" Show Switch Match)
+  (import "../../kit/src/markdown.elx" Markdown)
+  (import "../../kit/src/diff.elx" DiffView)
+  (import "./classifier.eli" classify-file-format is-safe-external-url)
+  (import "./patchmark.elx" PatchMarkCodeView)
+  (import "./diagrams.elx" MermaidView MathView)
+  (import "./data-views.elx" JsonTreeView CsvTableView MediaViewer)
+  (import "./office.elx" OfficePreviewView)
+
+  (defun RemoteEnvBadge (props)
+    (let* ((env (lambda () (or (get props :env) (js-object))))
+           (kind (lambda () (or (get (funcall env) :kind) "local")))
+           (host (lambda () (or (get (funcall env) :host) "localhost")))
+           (connected (lambda () (not (= (get (funcall env) :connected) false)))))
+      <div
+        data-component="remote-env-badge"
+        data-env-kind={(funcall kind)}
+        class={(str "hacos-remote-badge " (or (get props :class) ""))}
+      >
+        <span class={(if (funcall connected) "hacos-dot hacos-dot-ok" "hacos-dot hacos-dot-off")} />
+        <span class="text-xs font-mono">{(str (js-call (funcall kind) :toUpperCase) " · " (funcall host))}</span>
+      </div>))
+
+  (defun LocalReaderView (props)
+    (let* ((blocked-url-pair (signal nil))
+           (blocked-url (aref blocked-url-pair 0))
+           (set-blocked-url (aref blocked-url-pair 1))
+           (preview (lambda () (or (get props :preview) (js-object))))
+           (format (lambda ()
+                     (let ((p (funcall preview)))
+                       (classify-file-format (or (get p :path) "") (get p :format) (get p :mime)))))
+           (handle-link-check (lambda (url)
+                                (if (is-safe-external-url url)
+                                  (do
+                                    (funcall set-blocked-url nil)
+                                    (when (= (value-type (get props :onOpenLink)) "function")
+                                      (js-call props :onOpenLink url))
+                                    t)
+                                  (do
+                                    (funcall set-blocked-url (str url))
+                                    false)))))
+      <div
+        data-component="local-reader"
+        data-format={(funcall format)}
+        onClick={(lambda (ev)
+                    (let* ((target (get ev :target))
+                           (anchor (and target (= (value-type (get target :closest)) "function") (js-call target :closest "a"))))
+                      (when anchor
+                        (let ((href (js-call anchor :getAttribute "href")))
+                          (when (and href (not (funcall handle-link-check href)))
+                            (js-call ev :preventDefault))))))}
+        class={(str "hacos-local-reader " (or (get props :class) ""))}
+      >
+        <div class="hacos-reader-head">
+          <div class="flex items-center gap-2">
+            <span class="font-mono text-xs">{(or (get (funcall preview) :path) "未选择文件")}</span>
+            <span class="hacos-badge hacos-badge-default">{(funcall format)}</span>
+          </div>
+          <Show when={(get props :remoteEnv)}>
+            <RemoteEnvBadge env={(get props :remoteEnv)} />
+          </Show>
+        </div>
+
+        <Show when={(funcall blocked-url)}>
+          <div role="alert" data-testid="reader-blocked-url" class="hacos-error-banner">
+            {(str "已拦截不安全外链：" (funcall blocked-url))}
+          </div>
+        </Show>
+
+        <div class="hacos-reader-body">
+          <Switch fallback={<PatchMarkCodeView
+                              path={(get (funcall preview) :path)}
+                              content={(or (get (funcall preview) :content) (get (funcall preview) :text) "")}
+                              language={(get (funcall preview) :language)}
+                              annotations={(get props :annotations)}
+                              onAddAnnotation={(get props :onAddAnnotation)}
+                              onSendToSession={(get props :onSendToSession)}
+                            />}>
+            <Match when={(= (funcall format) "markdown")}>
+              <Markdown content={(or (get (funcall preview) :content) (get (funcall preview) :text) "")} />
+            </Match>
+            <Match when={(= (funcall format) "diff")}>
+              <DiffView
+                filename={(get (funcall preview) :path)}
+                patch={(or (get (funcall preview) :patch) (get (funcall preview) :content))}
+                oldText={(get (funcall preview) :oldText)}
+                newText={(get (funcall preview) :newText)}
+              />
+            </Match>
+            <Match when={(= (funcall format) "json")}>
+              <JsonTreeView data={(or (get (funcall preview) :data) (get (funcall preview) :content))} />
+            </Match>
+            <Match when={(= (funcall format) "csv")}>
+              <CsvTableView content={(or (get (funcall preview) :content) "")} delimiter={(get (funcall preview) :delimiter)} />
+            </Match>
+            <Match when={(= (funcall format) "diagram")}>
+              <MermaidView source={(or (get (funcall preview) :content) "")} />
+            </Match>
+            <Match when={(= (funcall format) "math")}>
+              <MathView tex={(or (get (funcall preview) :content) "")} displayMode={t} />
+            </Match>
+            <Match when={(= (funcall format) "image")}>
+              <MediaViewer kind="image" title={(get (funcall preview) :path)} src={(or (get (funcall preview) :dataUrl) (get (funcall preview) :src) "")} />
+            </Match>
+            <Match when={(= (funcall format) "audio")}>
+              <MediaViewer kind="audio" title={(get (funcall preview) :path)} src={(or (get (funcall preview) :dataUrl) (get (funcall preview) :src) "")} />
+            </Match>
+            <Match when={(= (funcall format) "video")}>
+              <MediaViewer kind="video" title={(get (funcall preview) :path)} src={(or (get (funcall preview) :dataUrl) (get (funcall preview) :src) "")} />
+            </Match>
+            <Match when={(or (= (funcall format) "office") (= (funcall format) "pdf"))}>
+              <OfficePreviewView
+                preview={(funcall preview)}
+                kind={(funcall format)}
+                onAiSummary={(get props :onAiSummary)}
+                onAiActionItems={(get props :onAiActionItems)}
+              />
+            </Match>
+          </Switch>
+        </div>
+      </div>))
+
+  (export RemoteEnvBadge LocalReaderView))

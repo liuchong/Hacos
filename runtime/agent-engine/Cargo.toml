@@ -1,0 +1,31 @@
+[package]
+name = "agent-engine"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+agent-protocol = { path = "../agent-protocol" }
+llm-gateway = { path = "../llm-gateway" }
+patch-engine = { path = "../patch-engine" }
+skill-engine = { path = "../skill-engine" }
+tool-runtime = { path = "../tool-runtime" }
+futures-util.workspace = true
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+mcp-host = { path = "../mcp-host" }
+async-trait.workspace = true
+memory-store = { path = "../memory-store" }
+axum.workspace = true
+tempfile = "3"
+url.workspace = true

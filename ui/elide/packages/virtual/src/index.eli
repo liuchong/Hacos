@@ -1,0 +1,168 @@
+(module elide.virtual
+  (import "elide/core" signal computed effect on-cleanup)
+  (import "elide/dom" For insert set-style on-mount)
+
+  (defun build-prefix-offsets (count estimate-size measured-map)
+    (let ((offsets (js-array 0))
+          (total 0)
+          (i 0))
+      (while (< i count)
+        (let* ((measured (aref measured-map i))
+               (h (if (not (nullish? measured)) measured estimate-size)))
+          (setq total (+ total h))
+          (js-call offsets :push total)
+          (setq i (+ i 1))))
+      offsets))
+
+  (defun find-start-index (offsets count scroll-top)
+    (if (<= count 0)
+      0
+      (let ((lo 0)
+            (hi (- count 1)))
+        (while (< lo hi)
+          (let* ((mid (Math/floor (/ (+ lo hi) 2)))
+                 (bottom (aref offsets (+ mid 1))))
+            (if (< bottom scroll-top)
+              (setq lo (+ mid 1))
+              (setq hi mid))))
+        lo)))
+
+  (defun find-end-index (offsets count start-idx limit-bottom)
+    (let ((idx start-idx))
+      (while (and (< idx count) (< (aref offsets idx) limit-bottom))
+        (setq idx (+ idx 1)))
+      (Math/min count (+ idx 1))))
+
+  (defun create-virtualizer (opts)
+    (let* ((options (or opts (js-object)))
+           (count-fn (get options :count))
+           (estimate (or (get options :estimateSize) 44))
+           (overscan (or (get options :overscan) 4))
+           (scroll-pair (signal 0))
+           (scroll-top (aref scroll-pair 0))
+           (set-scroll-top (aref scroll-pair 1))
+           (vp-pair (signal (or (get options :viewportHeight) 600)))
+           (viewport-height (aref vp-pair 0))
+           (set-viewport-height (aref vp-pair 1))
+           (rev-pair (signal 0))
+           (rev (aref rev-pair 0))
+           (set-rev (aref rev-pair 1))
+           (measured (js-object))
+           (get-count (lambda ()
+                        (if (= (value-type count-fn) "function")
+                          (funcall count-fn)
+                          (or count-fn 0))))
+           (measure-item (lambda (idx height)
+                           (when (and (>= idx 0) (> height 0))
+                             (let ((prev (aref measured idx)))
+                               (when (not (= prev height))
+                                 (put measured idx height)
+                                 (funcall set-rev (1+ (funcall rev))))))))
+           (layout-snapshot (lambda ()
+                              (let ((_r (funcall rev))
+                                    (c (funcall get-count)))
+                                (let ((_use _r)
+                                      (offsets (build-prefix-offsets c estimate measured)))
+                                  (js-object :count c :offsets offsets :totalHeight (aref offsets c))))))
+           (layout (computed layout-snapshot))
+           (total-height (computed (lambda () (get (funcall layout) :totalHeight))))
+           (visible-range
+             (computed (lambda ()
+               (let* ((snap (funcall layout))
+                      (c (get snap :count))
+                      (offsets (get snap :offsets))
+                      (st (funcall scroll-top))
+                      (vh (funcall viewport-height)))
+                 (if (<= c 0)
+                   (js-object :start 0 :end 0 :paddingTop 0 :paddingBottom 0 :totalHeight 0 :indices (js-array))
+                   (let* ((raw-start (find-start-index offsets c st))
+                          (raw-end (find-end-index offsets c raw-start (+ st vh)))
+                          (start (Math/max 0 (- raw-start overscan)))
+                          (end (Math/min c (+ raw-end overscan)))
+                          (pad-top (aref offsets start))
+                          (total (aref offsets c))
+                          (pad-bot (Math/max 0 (- total (aref offsets end))))
+                          (indices (js-array))
+                          (k start))
+                     (while (< k end)
+                       (js-call indices :push k)
+                       (setq k (+ k 1)))
+                     (js-object
+                       :start start
+                       :end end
+                       :paddingTop pad-top
+                       :paddingBottom pad-bot
+                       :totalHeight total
+                       :indices indices)))))))
+           (scroll-to-index (lambda (idx)
+                              (let* ((snap (funcall layout))
+                                     (offsets (get snap :offsets))
+                                     (clamped (Math/max 0 (Math/min idx (Math/max 0 (- (get snap :count) 1))))))
+                                (funcall set-scroll-top (or (aref offsets clamped) 0))))))
+
+      (js-object
+        :scrollTop scroll-top
+        :setScrollTop set-scroll-top
+        :viewportHeight viewport-height
+        :setViewportHeight set-viewport-height
+        :measureItem measure-item
+        :totalHeight total-height
+        :visibleRange visible-range
+        :scrollToIndex scroll-to-index)))
+
+  (defun VirtualList (props)
+    (let* ((items-src (get props :items))
+           (render-item (get props :renderItem))
+           (container (js-call globalThis/document :createElement "div"))
+           (top-spacer (js-call globalThis/document :createElement "div"))
+           (list-host (js-call globalThis/document :createElement "div"))
+           (bot-spacer (js-call globalThis/document :createElement "div"))
+           (get-items (lambda ()
+                        (if (= (value-type items-src) "function")
+                          (funcall items-src)
+                          (or items-src (js-array)))))
+           (virt (create-virtualizer (js-object
+                                       :count (lambda () (js-length (funcall get-items)))
+                                       :estimateSize (or (get props :estimateSize) 44)
+                                       :overscan (or (get props :overscan) 4)
+                                       :viewportHeight (or (get props :viewportHeight) 600)))))
+
+      (when (get props :class) (js-call container :setAttribute "class" (get props :class)))
+      (js-call container :setAttribute "data-elide-virtual" "true")
+      (js-call container :appendChild top-spacer)
+      (js-call container :appendChild list-host)
+      (js-call container :appendChild bot-spacer)
+
+      (let ((on-scroll (lambda ()
+                         (funcall (get virt :setScrollTop) (or (get container :scrollTop) 0)))))
+        (js-call container :addEventListener "scroll" on-scroll)
+        (on-cleanup (lambda () (js-call container :removeEventListener "scroll" on-scroll))))
+
+      (on-mount (lambda ()
+        (when (> (or (get container :clientHeight) 0) 0)
+          (funcall (get virt :setViewportHeight) (get container :clientHeight)))))
+
+      (effect (lambda ()
+        (let ((rng (funcall (get virt :visibleRange))))
+          (set-style top-spacer (js-object :height (str (get rng :paddingTop) "px")))
+          (set-style bot-spacer (js-object :height (str (get rng :paddingBottom) "px"))))))
+
+      (insert list-host
+        (For (js-object
+               :each (lambda () (get (funcall (get virt :visibleRange)) :indices))
+               :children (lambda (idx-sig)
+                           (let* ((idx (funcall idx-sig))
+                                  (arr (funcall get-items))
+                                  (item (aref arr idx)))
+                             (if (= (value-type render-item) "function")
+                               (funcall render-item item idx)
+                               (let ((row (js-call globalThis/document :createElement "div")))
+                                 (put row :textContent (str item))
+                                 row)))))))
+      container))
+
+  (defconst createVirtualizer create-virtualizer)
+
+  (export
+    create-virtualizer createVirtualizer
+    VirtualList))

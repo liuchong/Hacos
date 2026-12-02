@@ -1,0 +1,77 @@
+(module hacos.app.rooms.timeline
+  ;; Coalesces Shared Room streaming text_delta events into transient streaming rows
+  ;; until assistant_final or turn_failed finalizes the turn.
+
+  (defun coalesce-room-timeline (events active-turn-id)
+    (let ((list (or events (js-array)))
+          (finalized-turns (new globalThis/Set))
+          (streaming-by-turn (new globalThis/Map))
+          (out (js-array))
+          (n 0)
+          (i 0))
+      (setq n (js-length list))
+      (while (< i n)
+        (let* ((ev (aref list i))
+               (ev-type (get ev :event_type))
+               (tid (get ev :turn_id)))
+          (when (and (or (= ev-type "assistant_final") (= ev-type "turn_failed")) tid)
+            (js-call finalized-turns :add tid)))
+        (setq i (1+ i)))
+
+      (setq i 0)
+      (while (< i n)
+        (let* ((ev (aref list i))
+               (ev-type (get ev :event_type)))
+          (if (= ev-type "text_delta")
+            (let* ((tid (or (get ev :turn_id) "unknown"))
+                   (skip (and (js-call finalized-turns :has tid) (not (= tid active-turn-id)))))
+              (unless skip
+                (let* ((payload (get ev :payload))
+                       (raw-text (and payload (get payload :text)))
+                       (chunk (if (= (value-type raw-text) "string") raw-text "")))
+                  (when (> (js-length chunk) 0)
+                    (let ((existing-idx (js-call streaming-by-turn :get tid)))
+                      (if (not (nullish? existing-idx))
+                        (let ((cur (aref out existing-idx)))
+                          (js-call out :splice existing-idx 1
+                            (js-object
+                              :key (get cur :key)
+                              :kind "streaming"
+                              :turnId (get cur :turnId)
+                              :runnerKind (get cur :runnerKind)
+                              :modelLabel (get cur :modelLabel)
+                              :actorName (get cur :actorName)
+                              :streamingText (str (or (get cur :streamingText) "") chunk)
+                              :createdAt (get cur :createdAt))))
+                        (progn
+                          (js-call streaming-by-turn :set tid (js-length out))
+                          (js-call out :push
+                            (js-object
+                              :key (str "stream:" tid)
+                              :kind "streaming"
+                              :turnId tid
+                              :runnerKind (get ev :runner_kind)
+                              :modelLabel (get ev :model_label)
+                              :actorName (get ev :actor_name)
+                              :streamingText chunk
+                              :createdAt (get ev :created_at))))))))))
+            (let ((tid (get ev :turn_id)))
+              (when (and (or (= ev-type "assistant_final") (= ev-type "turn_failed")) tid)
+                (let ((idx (js-call streaming-by-turn :get tid)))
+                  (when (not (nullish? idx))
+                    (js-call out :splice idx 1)
+                    (js-call streaming-by-turn :delete tid)
+                    (js-call streaming-by-turn :forEach
+                      (lambda (val key)
+                        (when (> val idx)
+                          (js-call streaming-by-turn :set key (- val 1))))))))
+              (js-call out :push
+                (js-object
+                  :key (str "ev:" (get ev :seq) ":" (get ev :id))
+                  :kind "event"
+                  :event ev
+                  :createdAt (get ev :created_at))))))
+        (setq i (1+ i)))
+      out))
+
+  (export coalesce-room-timeline))

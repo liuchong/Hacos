@@ -1,0 +1,25 @@
+[package]
+name = "llm-gateway"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+agent-protocol = { path = "../agent-protocol" }
+async-stream = "0.3"
+async-trait.workspace = true
+futures-util.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+url.workspace = true
+uuid.workspace = true
+embedding-model = { package = "rig-core", version = "=0.40.0", default-features = false }
+
+[dev-dependencies]
+axum.workspace = true

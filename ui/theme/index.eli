@@ -1,0 +1,105 @@
+(module hacos.theme.index
+  (import "elide/core" signal on-cleanup)
+  (import "../bridge/generated/brand.eli" DESKTOP_CHANNELS)
+
+  (defun normalize-scheme (mode prefers-dark)
+    (let ((m (str (or mode "system"))))
+      (cond
+        ((= m "dark") "dark")
+        ((= m "light") "light")
+        (t (if prefers-dark "dark" "light")))))
+
+  (defun detect-prefers-dark ()
+    (let ((win (if (nullish? globalThis/window) undefined globalThis/window)))
+      (if (and win (= (value-type (get win :matchMedia)) "function"))
+        (let ((mq (js-call win :matchMedia "(prefers-color-scheme: dark)")))
+          (if (and mq (get mq :matches)) t false))
+        false)))
+
+  (defun resolve-scheme (mode)
+    (normalize-scheme mode (detect-prefers-dark)))
+
+  (defun resolve-channel-palette (channel-id)
+    (let* ((key (js-call (str (or channel-id "stable")) :toLowerCase))
+           (entry (or (aref DESKTOP_CHANNELS key) (get DESKTOP_CHANNELS :stable))))
+      (js-object
+        :channel (if (aref DESKTOP_CHANNELS key) key "stable")
+        :label (get entry :label)
+        :accent (get entry :accent)
+        :logo (get entry :logo)
+        :dock (get entry :dock))))
+
+  (defun apply-theme (opts)
+    (let* ((o (or opts (js-object)))
+           (doc (or (get o :document) (if (nullish? globalThis/document) undefined globalThis/document)))
+           (root (or (get o :root) (when doc (get doc :documentElement))))
+           (scheme (if (not (nullish? (get o :prefersDark)))
+                     (normalize-scheme (get o :scheme) (get o :prefersDark))
+                     (resolve-scheme (get o :scheme))))
+           (palette (resolve-channel-palette (get o :channel))))
+      (when root
+        (js-call root :setAttribute "data-theme" scheme)
+        (js-call root :setAttribute "data-channel" (get palette :channel))
+        (when (get root :classList)
+          (if (= scheme "dark")
+            (do
+              (js-call (get root :classList) :add "dark")
+              (js-call (get root :classList) :remove "light"))
+            (do
+              (js-call (get root :classList) :add "light")
+              (js-call (get root :classList) :remove "dark"))))
+        (when (and (get root :style) (= (value-type (get (get root :style) :setProperty)) "function"))
+          (js-call (get root :style) :setProperty "--hacos-accent" (get palette :accent))))
+      (js-object :scheme scheme :palette palette)))
+
+  (defun create-theme-controller (initial-opts)
+    (let* ((o (or initial-opts (js-object)))
+           (mode-pair (signal (or (get o :scheme) "system")))
+           (mode (aref mode-pair 0))
+           (set-mode (aref mode-pair 1))
+           (chan-pair (signal (or (get o :channel) "stable")))
+           (channel (aref chan-pair 0))
+           (set-channel (aref chan-pair 1))
+           (sys-pair (signal (detect-prefers-dark)))
+           (sys-dark (aref sys-pair 0))
+           (set-sys-dark (aref sys-pair 1))
+           (resolved-scheme (lambda () (normalize-scheme (funcall mode) (funcall sys-dark))))
+           (sync-dom (lambda (next-mode next-chan next-dark)
+                       (apply-theme (js-object
+                                      :scheme next-mode
+                                      :channel next-chan
+                                      :prefersDark next-dark
+                                      :root (get o :root)))))
+           (win (if (nullish? globalThis/window) undefined globalThis/window)))
+      (funcall sync-dom (funcall mode) (funcall channel) (funcall sys-dark))
+      (when (and (not (= (get o :watchSystem) false)) win (= (value-type (get win :matchMedia)) "function"))
+        (let* ((mq (js-call win :matchMedia "(prefers-color-scheme: dark)"))
+               (on-change (lambda (ev)
+                            (let ((dark (if (and ev (get ev :matches)) t false)))
+                              (funcall set-sys-dark dark)
+                              (funcall sync-dom (funcall mode) (funcall channel) dark)))))
+          (when (and mq (= (value-type (get mq :addEventListener)) "function"))
+            (js-call mq :addEventListener "change" on-change)
+            (on-cleanup (lambda () (js-call mq :removeEventListener "change" on-change))))))
+      (js-object
+        :mode mode
+        :channel channel
+        :resolvedScheme resolved-scheme
+        :palette (lambda () (resolve-channel-palette (funcall channel)))
+        :setMode (lambda (next)
+                   (funcall set-mode next)
+                   (funcall sync-dom next (funcall channel) (funcall sys-dark)))
+        :setChannel (lambda (next)
+                      (funcall set-channel next)
+                      (funcall sync-dom (funcall mode) next (funcall sys-dark))))))
+
+  (defconst resolveScheme resolve-scheme)
+  (defconst resolveChannelPalette resolve-channel-palette)
+  (defconst applyTheme apply-theme)
+  (defconst createThemeController create-theme-controller)
+
+  (export
+    resolve-scheme resolveScheme
+    resolve-channel-palette resolveChannelPalette
+    apply-theme applyTheme
+    create-theme-controller createThemeController))

@@ -1,0 +1,14 @@
+[package]
+name = "patch-engine"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+cap-std = "4"
+cap-fs-ext = "4"
+thiserror.workspace = true
+uuid.workspace = true

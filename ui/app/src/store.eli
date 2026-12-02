@@ -1,0 +1,484 @@
+(module hacos.app.store
+  (import "elide/core" signal computed)
+  (import "elide/router" create-router parse-deep-link)
+  (import "elide/overlay" create-toast-store)
+  (import "../../bridge/client.eli" create-hacos-client)
+  (import "../../bridge/uds-ipc.eli" create-uds-bridge)
+  (import "../../theme/index.eli" create-theme-controller)
+  (import "./i18n.eli" create-i18n)
+  (import "./settings/schema.eli" default-settings-values)
+
+  (defun safe-storage-get (key fallback)
+    (try
+      (let ((ls (if (nullish? globalThis/localStorage) undefined globalThis/localStorage)))
+        (if ls (or (js-call ls :getItem key) fallback) fallback))
+      (catch _e fallback)))
+
+  (defun safe-storage-set (key val)
+    (try
+      (let ((ls (if (nullish? globalThis/localStorage) undefined globalThis/localStorage)))
+        (when ls (js-call ls :setItem key (str val))))
+      (catch _e nil)))
+
+  (defun persist-storage-set (key val)
+    (let ((ls (if (nullish? globalThis/localStorage) undefined globalThis/localStorage)))
+      (when (not ls)
+        (throw (new globalThis/Error "localStorage unavailable")))
+      (js-call ls :setItem key (str val))))
+
+  (defun parse-saved-connection (raw)
+    (when (and raw (> (js-length (str raw)) 0))
+      (try
+        (let* ((obj (JSON/parse (str raw)))
+               (u (js-call (str (or (and obj (get obj :url)) "")) :trim))
+               (tok (js-call (str (or (and obj (get obj :token)) "")) :trim)))
+          (when (or (js-call u :startsWith "http://")
+                    (js-call u :startsWith "https://"))
+            (js-object :url u :token tok)))
+        (catch _e nil))))
+
+  (defun read-json-storage (key fallback)
+    (let ((raw (safe-storage-get key "")))
+      (if (= (js-length raw) 0)
+        fallback
+        (try (JSON/parse raw) (catch _e fallback)))))
+
+  (defun parse-pairing-uri (raw)
+    (let* ((text (js-call (str (or raw "")) :trim))
+           (q-idx (js-call text :indexOf "?")))
+      (when (and (>= q-idx 0)
+                 (or (js-call text :startsWith "hacos://pair")
+                     (js-call text :startsWith "/pair")
+                     (js-call text :startsWith "pair?")))
+        (let* ((qs (js-call text :slice (+ q-idx 1)))
+               (params (new globalThis/URLSearchParams qs))
+               (srv-url (js-call (str (or (js-call params :get "url") "")) :trim))
+               (tok (js-call (str (or (js-call params :get "token") "")) :trim)))
+          (when (or (js-call srv-url :startsWith "http://")
+                    (js-call srv-url :startsWith "https://"))
+            (js-object :url srv-url :token tok))))))
+
+  (defun create-workspace-store (&optional opts)
+    (let* ((o (or opts (js-object)))
+           (saved-server-url (safe-storage-get "hacos.server.url" (or (get o :baseUrl) "")))
+           (mobile-bridge (or (get o :mobileBridge) globalThis/__HACOS_MOBILE_BRIDGE__))
+           (doc-surface (let ((doc (if (nullish? globalThis/document) undefined globalThis/document)))
+                          (when (and doc (get doc :documentElement) (get (get doc :documentElement) :dataset))
+                            (get (get (get doc :documentElement) :dataset) :surface))))
+           (is-mobile (if (or (get o :isMobile) (not (nullish? mobile-bridge)) (= doc-surface "mobile")) t false))
+           (default-initial-route (or (get o :initialRoute)
+                                      (if (and is-mobile (= (js-length saved-server-url) 0)) "/pair" "/")))
+           (router (or (get o :router) (create-router (js-object :mode "memory" :initial default-initial-route))))
+           (theme (create-theme-controller (js-object :scheme (or (get o :scheme) "system") :channel (or (get o :channel) "stable") :watchSystem false)))
+           (i18n (create-i18n (safe-storage-get "hacos.locale" (or (get o :locale) "zh"))))
+           (toasts (create-toast-store 4000))
+           (client (or (get o :client) (create-hacos-client (js-object :baseUrl saved-server-url :desktopBridge (get o :bridge) :fetchImpl (get o :fetchImpl)))))
+           (uds (create-uds-bridge (get o :bridge)))
+           (is-desktop-ipc (if (and client (get client :transport) (= (get (get client :transport) :mode) "desktop")) t false))
+           (pairing-pair (signal (if (> (js-length saved-server-url) 0)
+                                   (js-object :url saved-server-url :hasToken false :connected false)
+                                   nil)))
+           (pairing-connection (aref pairing-pair 0))
+           (set-pairing-connection (aref pairing-pair 1))
+
+           (init-settings (Object/assign (default-settings-values) (read-json-storage "hacos.settings" (js-object))))
+           (settings-pair (signal init-settings))
+           (settings (aref settings-pair 0))
+           (set-settings (aref settings-pair 1))
+
+           (ws-pair (signal (or (get o :workspaces)
+                                (js-array
+                                  (js-object :id "ws-main" :name "Hacos" :path "." :kind "git" :branch "master" :worktrees (js-array "master" "wt/docs"))
+                                  (js-object :id "ws-notes" :name "季度办公资料" :path "docs/notes" :kind "plain")))))
+           (workspaces (aref ws-pair 0))
+           (set-workspaces (aref ws-pair 1))
+           (active-ws-pair (signal (or (get o :activeWorkspaceId) "ws-main")))
+           (active-workspace-id (aref active-ws-pair 0))
+           (set-active-workspace-id (aref active-ws-pair 1))
+
+           (sessions-pair (signal (or (get o :sessions)
+                                      (js-array
+                                        (js-object :id "ses-1" :workspaceId "ws-main" :title "Hacos 核心工作区巡检" :role "engineer" :mode "build" :model "claude-sonnet" :updatedAt "刚刚")
+                                        (js-object :id "ses-2" :workspaceId "ws-notes" :title "季度经营文档摘要" :role "analyst" :mode "plan" :model "gpt-5" :updatedAt "10 分钟前")))))
+           (sessions (aref sessions-pair 0))
+           (set-sessions (aref sessions-pair 1))
+           (active-ses-pair (signal (or (get o :activeSessionId) "ses-1")))
+           (active-session-id (aref active-ses-pair 0))
+           (set-active-session-id (aref active-ses-pair 1))
+
+           (timeline-pair (signal (or (get o :timeline)
+                                      (js-array
+                                        (js-object :id "m1" :kind "user" :author "用户" :text "整理当前仓库并检查 L0–L5 上下文。")
+                                        (js-object :id "t1" :kind "tool" :tool "read_file" :status "ok" :summary "读取 hacos.manifest.toml" :output "app_name = \"Hacos\"")
+                                        (js-object :id "m2" :kind "assistant" :author "Hacos" :text "已完成检查，工作区上下文与本地守护进程均就绪。")))))
+           (timeline (aref timeline-pair 0))
+           (set-timeline (aref timeline-pair 1))
+
+           (telemetry-pair (signal (or (get o :telemetry)
+                                       (js-object
+                                         :l0System 1400 :l1Safety 820 :l2Workspace 3200
+                                         :l3Memory 950 :l4History 4100 :l5Tools 1850
+                                         :totalTokens 12320 :budgetTokens 128000))))
+           (telemetry (aref telemetry-pair 0))
+           (set-telemetry (aref telemetry-pair 1))
+
+           (role-pair (signal "engineer"))
+           (role (aref role-pair 0))
+           (set-role (aref role-pair 1))
+           (mode-pair (signal "build"))
+           (mode (aref mode-pair 0))
+           (set-mode (aref mode-pair 1))
+           (model-pair (signal "claude-sonnet"))
+           (model (aref model-pair 0))
+           (set-model (aref model-pair 1))
+           (skill-pair (signal "default"))
+           (skill (aref skill-pair 0))
+           (set-skill (aref skill-pair 1))
+
+           (files-pair (signal (or (get o :files)
+                                   (js-array
+                                     (js-object :name "hacos.manifest.toml" :path "hacos.manifest.toml" :kind "file")
+                                     (js-object :name "README.md" :path "README.md" :kind "file")
+                                     (js-object :name "apps" :path "apps" :kind "dir" :children (js-array
+                                       (js-object :name "hacosd/src/main.rs" :path "apps/hacosd/src/main.rs" :kind "file")
+                                       (js-object :name "hacos-desktop/src/main.rs" :path "apps/hacos-desktop/src/main.rs" :kind "file")))))))
+           (files (aref files-pair 0))
+           (set-files (aref files-pair 1))
+
+           (preview-pair (signal (or (get o :preview) (js-object :path "README.md" :format "markdown" :content "# Hacos\n\nPure Rust + Eliscript Workspace."))))
+           (preview (aref preview-pair 0))
+           (set-preview (aref preview-pair 1))
+
+           (left-open-pair (signal t))
+           (left-open (aref left-open-pair 0))
+           (set-left-open (aref left-open-pair 1))
+           (right-open-pair (signal false))
+           (right-open (aref right-open-pair 0))
+           (set-right-open (aref right-open-pair 1))
+           (l05-open-pair (signal false))
+           (l05-open (aref l05-open-pair 0))
+           (set-l05-open (aref l05-open-pair 1))
+           (usage-open-pair (signal false))
+           (usage-open (aref usage-open-pair 0))
+           (set-usage-open (aref usage-open-pair 1))
+           (collab-open-pair (signal false))
+           (collab-open (aref collab-open-pair 0))
+           (set-collab-open (aref collab-open-pair 1))
+           (collab-tab-pair (signal "actors"))
+           (collab-tab (aref collab-tab-pair 0))
+           (set-collab-tab (aref collab-tab-pair 1))
+
+           (auto-pair (signal (or (get o :automations)
+                                  (js-array
+                                    (js-object :id "auto-1" :name "工作日早报摘要" :cron "0 9 * * 1-5" :prompt "汇总昨日代码提交与飞书未读待办" :enabled t)))))
+           (automations (aref auto-pair 0))
+           (set-automations (aref auto-pair 1))
+
+           (tips-pair (signal (js-array
+                                (js-object :id "tip-1" :title "支持非 Git 办公文件夹" :body "无需初始化 git，可直接打开季度报告、表格与文档目录。")
+                                (js-object :id "tip-2" :title "Inline AI 严格零外发" :body "仅作用于本地阅读摘要，不自动发送消息到群聊。"))))
+           (tips (aref tips-pair 0))
+           (set-tips (aref tips-pair 1))
+
+           (providers-pair (signal (or (get o :providers)
+                                       (js-array
+                                         (js-object :id "anthropic" :name "Anthropic" :connected t :models (js-array "claude-sonnet" "claude-opus"))
+                                         (js-object :id "openai" :name "OpenAI" :connected t :models (js-array "gpt-5" "gpt-5-mini"))
+                                         (js-object :id "local" :name "Local Rust Gateway" :connected t :models (js-array "local-rust"))))))
+           (providers (aref providers-pair 0))
+           (set-providers (aref providers-pair 1))
+
+           (update-setting (lambda (key val)
+                             (let ((next (Object/assign (js-object) (funcall settings))))
+                               (put next key val)
+                               (funcall set-settings next)
+                               (safe-storage-set "hacos.settings" (JSON/stringify next))
+                               (when (= key "appearance.theme")
+                                 (js-call theme :setMode val))
+                               (when (= key "appearance.channel")
+                                 (js-call theme :setChannel val))
+                               (when (= key "general.language")
+                                 (js-call i18n :setLocale val)
+                                 (safe-storage-set "hacos.locale" val))
+                               next)))
+
+           (create-workspace (lambda (ws-input)
+                               (let* ((id (or (get ws-input :id) (str "ws-" (Date/now))))
+                                      (kind (or (get ws-input :kind) "plain"))
+                                      (entry (js-object
+                                               :id id
+                                               :name (or (get ws-input :name) "新工作区")
+                                               :path (or (get ws-input :path) "/workspace/new")
+                                               :kind kind
+                                               :branch (if (= kind "git") (or (get ws-input :branch) "main") undefined)
+                                               :worktrees (if (= kind "git") (or (get ws-input :worktrees) (js-array "main")) undefined))))
+                                 (funcall set-workspaces (js-call (funcall workspaces) :concat (js-array entry)))
+                                 (funcall set-active-workspace-id id)
+                                 entry)))
+
+           (create-session (lambda (ses-input)
+                             (let* ((id (or (get ses-input :id) (str "ses-" (Date/now))))
+                                    (entry (js-object
+                                             :id id
+                                             :workspaceId (or (get ses-input :workspaceId) (funcall active-workspace-id))
+                                             :title (or (get ses-input :title) "新建对话")
+                                             :role (or (get ses-input :role) (funcall role))
+                                             :mode (or (get ses-input :mode) (funcall mode))
+                                             :model (or (get ses-input :model) (funcall model))
+                                             :updatedAt "刚刚")))
+                               (funcall set-sessions (js-call (js-array entry) :concat (funcall sessions)))
+                               (funcall set-active-session-id id)
+                               (js-call router :navigate (str "/sessions/" id))
+                               entry)))
+
+           (send-prompt (lambda (payload)
+                          (let* ((text (if (= (value-type payload) "string") payload (or (get payload :text) "")))
+                                 (r (or (and (= (value-type payload) "object") (get payload :role)) (funcall role)))
+                                 (m (or (and (= (value-type payload) "object") (get payload :mode)) (funcall mode)))
+                                 (mod-id (or (and (= (value-type payload) "object") (get payload :model)) (funcall model)))
+                                 (msg (js-object
+                                        :id (str "m-" (Date/now) "-" (Math/floor (* (Math/random) 1000)))
+                                        :kind "user"
+                                        :author "用户"
+                                        :role r
+                                        :mode m
+                                        :model mod-id
+                                        :text text)))
+                            (funcall set-timeline (js-call (funcall timeline) :concat (js-array msg)))
+                            (when (= (value-type (get o :onSendPrompt)) "function")
+                              (js-call o :onSendPrompt (js-object :sessionId (funcall active-session-id) :prompt text :role r :mode m :model mod-id)))
+                            msg)))
+
+           (reply-permission (lambda (item-id decision)
+                               (let ((next (js-call (funcall timeline) :map (lambda (it)
+                                             (if (= (get it :id) item-id)
+                                               (Object/assign (js-object) it
+                                                 (js-object
+                                                   :status (if (= decision "deny") "error" "ok")
+                                                   :decision decision))
+                                               it)))))
+                                 (funcall set-timeline next)
+                                 (when (= (value-type (get o :onReplyPermission)) "function")
+                                   (js-call o :onReplyPermission item-id decision)))))
+
+           (create-automation (lambda (spec)
+                                (let ((item (js-object
+                                              :id (str "auto-" (Date/now))
+                                              :name (get spec :name)
+                                              :cron (get spec :cron)
+                                              :prompt (get spec :prompt)
+                                              :enabled t)))
+                                  (funcall set-automations (js-call (funcall automations) :concat (js-array item)))
+                                  item)))
+
+           (toggle-automation (lambda (id)
+                                (funcall set-automations
+                                         (js-call (funcall automations) :map (lambda (it)
+                                           (if (= (get it :id) id)
+                                             (Object/assign (js-object) it (js-object :enabled (not (get it :enabled))))
+                                             it))))))
+
+           (delete-automation (lambda (id)
+                                (funcall set-automations
+                                         (js-call (funcall automations) :filter (lambda (it) (not (= (get it :id) id)))))))
+
+           (startup-seq 1)
+           (connect-seq 1)
+           (commit-chain (Promise/resolve))
+           (run-serialized-commit (lambda (fn)
+                                    (let ((p (js-call commit-chain :then fn fn)))
+                                      (setq commit-chain (js-call p :then (lambda () nil) (lambda () nil)))
+                                      p)))
+
+           (verify-candidate-http (async (clean-url clean-tok)
+                                    (let* ((hdrs (if (> (js-length clean-tok) 0)
+                                                   (js-object "authorization" (str "Bearer " clean-tok))
+                                                   (js-object)))
+                                           (candidate (create-hacos-client
+                                                        (js-object
+                                                          :baseUrl clean-url
+                                                          :headers hdrs
+                                                          :fetchImpl (get o :fetchImpl)
+                                                          :forceHttp t))))
+                                      (await (js-call candidate :listSessions)))))
+
+           (connect-server (async (srv-url token)
+                             (if is-desktop-ipc
+                               (js-object :ok false :error "desktop host uses local daemon IPC")
+                               (let* ((clean-url (js-call (str (or srv-url "")) :trim))
+                                      (clean-tok (js-call (str (or token "")) :trim)))
+                                 (if (and (not (js-call clean-url :startsWith "http://"))
+                                          (not (js-call clean-url :startsWith "https://")))
+                                   (js-object :ok false :error "invalid server URL")
+                                   (do
+                                     (setq connect-seq (+ connect-seq 1))
+                                     (let ((my-seq connect-seq))
+                                       (try
+                                         (await (funcall verify-candidate-http clean-url clean-tok))
+                                         (if (not (= my-seq connect-seq))
+                                           (js-object :ok false :stale t :error "superseded by newer connection")
+                                           (await
+                                             (funcall run-serialized-commit
+                                               (async ()
+                                                 (if (not (= my-seq connect-seq))
+                                                   (js-object :ok false :stale t :error "superseded by newer connection")
+                                                   (do
+                                                     (if (and mobile-bridge (= (value-type (get mobile-bridge :writeSecret)) "function"))
+                                                       (do
+                                                         (await (js-call mobile-bridge :writeSecret "daemon_connection"
+                                                                  (JSON/stringify (js-object :url clean-url :token clean-tok))))
+                                                         (safe-storage-set "hacos.server.url" clean-url))
+                                                       (persist-storage-set "hacos.server.url" clean-url))
+                                                     (when (= (value-type (get client :configure)) "function")
+                                                       (js-call client :configure (js-object :baseUrl clean-url :token clean-tok)))
+                                                     (let ((conn (js-object
+                                                                   :url clean-url
+                                                                   :hasToken (> (js-length clean-tok) 0)
+                                                                   :connected t
+                                                                   :pairedAt (Date/now))))
+                                                       (funcall set-pairing-connection conn)
+                                                       (js-object :ok t :connection conn))))))))
+                                         (catch err
+                                           (js-object
+                                             :ok false
+                                             :error (or (and err (get err :message)) (str err) "connection failed")))))))))))
+
+           (restore-saved-connection (async (expected-seq)
+                                       (if (or is-desktop-ipc (not mobile-bridge) (not (= expected-seq connect-seq)))
+                                         false
+                                         (let* ((raw-rec (when (= (value-type (get mobile-bridge :readSecret)) "function")
+                                                           (await (js-call mobile-bridge :readSecret "daemon_connection"))))
+                                                (still-current (= expected-seq connect-seq))
+                                                (parsed-rec (when still-current (parse-saved-connection raw-rec)))
+                                                (saved-url (if still-current
+                                                             (or (and parsed-rec (get parsed-rec :url))
+                                                                 (when (> (js-length saved-server-url) 0) saved-server-url)
+                                                                 "")
+                                                             ""))
+                                                (saved-tok (or (and parsed-rec (get parsed-rec :token)) "")))
+                                           (if (or (not still-current) (= (js-length saved-url) 0))
+                                             false
+                                             (do
+                                               (funcall set-pairing-connection
+                                                        (js-object :url saved-url :hasToken (> (js-length saved-tok) 0) :connected false))
+                                               (try
+                                                 (await (funcall verify-candidate-http saved-url saved-tok))
+                                                 (if (not (= expected-seq connect-seq))
+                                                   false
+                                                   (await
+                                                     (funcall run-serialized-commit
+                                                       (async ()
+                                                         (if (not (= expected-seq connect-seq))
+                                                           false
+                                                           (do
+                                                             (when (= (value-type (get client :configure)) "function")
+                                                               (js-call client :configure (js-object :baseUrl saved-url :token saved-tok)))
+                                                             (funcall set-pairing-connection
+                                                                      (js-object :url saved-url :hasToken (> (js-length saved-tok) 0) :connected t :restoredAt (Date/now)))
+                                                             t))))))
+                                                 (catch _e false))))))))
+
+           (apply-pairing-uri (async (raw-uri)
+                                (let ((parsed (parse-pairing-uri raw-uri)))
+                                  (if (not parsed)
+                                    (js-object :ok false :error "invalid pairing URI")
+                                    (await (funcall connect-server (get parsed :url) (get parsed :token)))))))
+
+           (navigate-deep-link (lambda (raw-url)
+                                 (let ((parsed (parse-deep-link raw-url)))
+                                   (when parsed
+                                     (when (= (get parsed :kind) "session")
+                                       (funcall set-active-session-id (get (get parsed :params) :id)))
+                                     (js-call router :navigate (get parsed :route))
+                                     (when (= (get parsed :kind) "pair")
+                                       (put parsed :connectPromise (funcall apply-pairing-uri raw-url))))
+                                   parsed)))
+
+           (ready-promise nil))
+
+      (when mobile-bridge
+        (when (= (value-type (get mobile-bridge :onDeepLink)) "function")
+          (js-call mobile-bridge :onDeepLink navigate-deep-link)))
+
+      (setq ready-promise
+        (funcall
+          (async ()
+            (try
+              (let* ((cold-uri (or (get o :initialRoute)
+                                   (let ((loc (if (nullish? globalThis/location) undefined globalThis/location)))
+                                     (when loc (str (or (get loc :pathname) "") (or (get loc :search) ""))))))
+                     (launch-url (when (and mobile-bridge (= (value-type (get mobile-bridge :getLaunchUrl)) "function"))
+                                   (await (js-call mobile-bridge :getLaunchUrl))))
+                     (launch-parsed (when (and launch-url (> (js-length (str launch-url)) 0))
+                                      (parse-deep-link launch-url))))
+                ;; Phase A: Always restore or apply credentials on cold start unless superseded by an earlier user pair.
+                (when (= startup-seq connect-seq)
+                  (cond
+                    ((and cold-uri (js-call cold-uri :startsWith "/pair?"))
+                      (await (funcall apply-pairing-uri cold-uri)))
+                    ((and launch-parsed (= (get launch-parsed :kind) "pair"))
+                      (await (funcall apply-pairing-uri launch-url)))
+                    (mobile-bridge
+                      (let ((restored (await (funcall restore-saved-connection startup-seq))))
+                        (when (and restored (= startup-seq connect-seq) (not launch-parsed) (not (get o :initialRoute)) (= (funcall (get router :pathname)) "/pair"))
+                          (js-call router :navigate "/"))))))
+                ;; Phase B: Route to native launch deep link once credentials are in place.
+                (when launch-parsed
+                  (when (= (get launch-parsed :kind) "session")
+                    (funcall set-active-session-id (get (get launch-parsed :params) :id)))
+                  (js-call router :navigate (get launch-parsed :route))))
+              (catch _e nil)))))
+
+      (js-object
+        :router router
+        :ready ready-promise
+        :theme theme
+        :i18n i18n
+        :toasts toasts
+        :client client
+        :uds uds
+        :isDesktopIpc is-desktop-ipc
+        :mobileBridge mobile-bridge
+        :pairingConnection pairing-connection
+        :connectServer connect-server
+        :applyPairingUri apply-pairing-uri
+        :settings settings
+        :updateSetting update-setting
+        :workspaces workspaces
+        :activeWorkspaceId active-workspace-id
+        :setActiveWorkspaceId set-active-workspace-id
+        :createWorkspace create-workspace
+        :sessions sessions
+        :activeSessionId active-session-id
+        :setActiveSessionId set-active-session-id
+        :createSession create-session
+        :timeline timeline
+        :setTimeline set-timeline
+        :telemetry telemetry
+        :setTelemetry set-telemetry
+        :role role :setRole set-role
+        :mode mode :setMode set-mode
+        :model model :setModel set-model
+        :skill skill :setSkill set-skill
+        :files files :setFiles set-files
+        :preview preview :setPreview set-preview
+        :leftOpen left-open :setLeftOpen set-left-open
+        :rightOpen right-open :setRightOpen set-right-open
+        :l05Open l05-open :setL05Open set-l05-open
+        :usageOpen usage-open :setUsageOpen set-usage-open
+        :collabOpen collab-open :setCollabOpen set-collab-open
+        :collabTab collab-tab :setCollabTab set-collab-tab
+        :automations automations
+        :createAutomation create-automation
+        :toggleAutomation toggle-automation
+        :deleteAutomation delete-automation
+        :tips tips
+        :dismissTip (lambda (id) (funcall set-tips (js-call (funcall tips) :filter (lambda (t-it) (not (= (get t-it :id) id))))))
+        :providers providers :setProviders set-providers
+        :sendPrompt send-prompt
+        :replyPermission reply-permission
+        :navigateDeepLink navigate-deep-link)))
+
+  (defconst createWorkspaceStore create-workspace-store)
+
+  (export create-workspace-store createWorkspaceStore))

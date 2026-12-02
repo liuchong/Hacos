@@ -1,0 +1,36 @@
+(module hacos.app.rooms.empty_state
+  ;; Mobile back header and empty workspace prompt for the Shared Rooms workbench.
+
+  (defun call-opt0 (fn)
+    (when (= (value-type fn) "function")
+      (funcall fn)))
+
+  (defun RoomsMobileHeaderElx (props)
+    <div class="flex h-10 shrink-0 items-center justify-between border-b border-v2-border-border-muted bg-v2-background-bg-base px-3">
+      <button
+        type="button"
+        data-testid="rooms-mobile-back-btn"
+        onClick={(lambda (_ev) (call-opt0 (get props :onBack)))}
+        class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+      >
+        ← 返回协作列表
+      </button>
+    </div>)
+
+  (defun RoomsEmptyStateElx (props)
+    <div class="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-v2-text-text-muted">
+      <div class="text-[14px] font-medium text-v2-text-text-base">多人共享 AI 协作</div>
+      <div class="max-w-md text-[12px]">
+        创建一个共享空间或接受同事发来的邀请，多人共看同一份 AI 上下文，并由各成员独立授权本机目录后跨电脑协作执行。
+      </div>
+      <button
+        type="button"
+        data-testid="rooms-empty-create-btn"
+        onClick={(lambda (_ev) (call-opt0 (get props :onCreate)))}
+        class="mt-2 hacos-btn hacos-btn-primary hacos-btn-sm"
+      >
+        新建共享协作
+      </button>
+    </div>)
+
+  (export RoomsMobileHeaderElx RoomsEmptyStateElx))

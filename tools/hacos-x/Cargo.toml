@@ -1,0 +1,12 @@
+[package]
+name = "hacos-x"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+cargo-x = "=0.4.2"

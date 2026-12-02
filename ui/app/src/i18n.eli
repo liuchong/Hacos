@@ -1,0 +1,69 @@
+(module hacos.app.i18n
+  (import "elide/core" signal computed)
+  (import "../../locales/index.eli" AVAILABLE_LOCALES normalize-locale)
+  (import "../../locales/de.json" :default DE_DICT)
+  (import "../../locales/en.json" :default EN_DICT)
+  (import "../../locales/es.json" :default ES_DICT)
+  (import "../../locales/fr.json" :default FR_DICT)
+  (import "../../locales/ja.json" :default JA_DICT)
+  (import "../../locales/ko.json" :default KO_DICT)
+  (import "../../locales/pt.json" :default PT_DICT)
+  (import "../../locales/zh.json" :default ZH_DICT)
+  (import "../../locales/zht.json" :default ZHT_DICT)
+
+  (defconst DICT_CACHE
+    (js-object
+      :de DE_DICT
+      :en EN_DICT
+      :es ES_DICT
+      :fr FR_DICT
+      :ja JA_DICT
+      :ko KO_DICT
+      :pt PT_DICT
+      :zh ZH_DICT
+      :zht ZHT_DICT))
+
+  (defun interpolate (template params)
+    (let ((text (str template)))
+      (if (nullish? params)
+        text
+        (js-call text :replace (new globalThis/RegExp "\\{\\{\\s*([A-Za-z0-9_.-]+)\\s*\\}\\}" "g")
+                 (lambda (_m key)
+                   (let ((v (aref params key)))
+                     (if (nullish? v) "" (str v))))))))
+
+  (defun create-i18n (&optional initial-tag)
+    (let* ((loc-pair (signal (normalize-locale (or initial-tag "zh"))))
+           (locale (aref loc-pair 0))
+           (set-loc (aref loc-pair 1))
+           (rev-pair (signal 0))
+           (rev (aref rev-pair 0))
+           (set-rev (aref rev-pair 1))
+           (register-dict (lambda (tag dict)
+                            (let ((norm (normalize-locale tag)))
+                              (when (and dict (= (value-type dict) "object"))
+                                (put DICT_CACHE norm dict)
+                                (funcall set-rev (1+ (funcall rev)))))))
+           (set-locale (lambda (tag)
+                         (funcall set-loc (normalize-locale tag))))
+           (t-fn (lambda (key &optional params)
+                   (let* ((_r (funcall rev))
+                          (cur (funcall locale))
+                          (cur-dict (aref DICT_CACHE cur))
+                          (raw (or (and cur-dict (aref cur-dict key))
+                                   (aref EN_DICT key)
+                                   key)))
+                     (let ((_keep _r))
+                       (interpolate raw params))))))
+      (js-object
+        :locale locale
+        :setLocale set-locale
+        :registerDict register-dict
+        :availableLocales AVAILABLE_LOCALES
+        :t t-fn)))
+
+  (defconst createI18n create-i18n)
+
+  (export
+    AVAILABLE_LOCALES normalize-locale
+    create-i18n createI18n))

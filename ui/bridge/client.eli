@@ -1,0 +1,131 @@
+(module hacos.bridge.client
+  (import "./generated/client.eli"
+    CLIENT_SCHEMA_DIGEST ROUTES
+    health api-list-sessions api-create-session api-get-session
+    api-prompt-session api-abort-session api-reply-permission api-reply-question
+    api-list-workspaces api-read-preview api-pty-list api-pty-spawn
+    api-mesh-rpc api-im-request api-collab-request api-rooms-request)
+
+  (defun make-bridge-error (status code message)
+    (js-object
+      :ok false
+      :name "BridgeError"
+      :status (or status 500)
+      :code (or code "BRIDGE_ERROR")
+      :message (str (or message "Bridge request failed"))))
+
+  (defun detect-desktop-bridge (opts)
+    (if (and opts (get opts :forceHttp))
+      undefined
+      (let ((explicit (and opts (get opts :desktopBridge))))
+        (if explicit
+          explicit
+          (let ((win (if (nullish? globalThis/window) undefined globalThis/window)))
+            (when win (get win :__HACOS_BRIDGE__)))))))
+
+  (defun normalize-base-url (raw)
+    (let ((base (str (or raw ""))))
+      (if (js-call base :endsWith "/")
+        (js-call base :slice 0 (- (js-length base) 1))
+        base)))
+
+  (defun create-transport (opts)
+    (let* ((options (or opts (js-object)))
+           (cur-base (normalize-base-url (get options :baseUrl)))
+           (fetch-fn (or (get options :fetchImpl)
+                         (if (nullish? globalThis/fetch) undefined globalThis/fetch)))
+           (desktop-bridge (detect-desktop-bridge options))
+           (cur-headers (Object/assign (js-object "content-type" "application/json") (or (get options :headers) (js-object)))))
+      (js-object
+        :mode (if (and desktop-bridge (= (value-type (get desktop-bridge :invoke)) "function"))
+                "desktop"
+                "http")
+        :baseUrl cur-base
+        :configure (lambda (next-opts)
+                     (let ((n (or next-opts (js-object)))
+                           (prev-base cur-base)
+                           (prev-auth (aref cur-headers "authorization")))
+                       (when (not (nullish? (get n :baseUrl)))
+                         (setq cur-base (normalize-base-url (get n :baseUrl))))
+                       (when (not (nullish? (get n :token)))
+                         (let ((tok (js-call (str (get n :token)) :trim)))
+                           (if (> (js-length tok) 0)
+                             (put cur-headers "authorization" (str "Bearer " tok))
+                             (Reflect/deleteProperty cur-headers "authorization"))))
+                       (js-object
+                         :baseUrl cur-base
+                         :hasToken (not (nullish? (aref cur-headers "authorization")))
+                         :rollback (lambda ()
+                                     (setq cur-base prev-base)
+                                     (if (nullish? prev-auth)
+                                       (Reflect/deleteProperty cur-headers "authorization")
+                                       (put cur-headers "authorization" prev-auth))))))
+        :getConfig (lambda ()
+                     (js-object :baseUrl cur-base :hasToken (not (nullish? (aref cur-headers "authorization")))))
+        :request (async (method path body)
+                   (if (and desktop-bridge (= (value-type (get desktop-bridge :invoke)) "function"))
+                     (js-call desktop-bridge :invoke (js-object :method method :path path :body body))
+                     (do
+                       (when (not fetch-fn)
+                         (throw (make-bridge-error 0 "NO_FETCH" "No fetch implementation available")))
+                       (let* ((url (str cur-base path))
+                              (hdrs (Object/assign (js-object) cur-headers))
+                              (init (js-object :method method :headers hdrs)))
+                         (when (not (nullish? body))
+                           (put init :body (if (= (value-type body) "string") body (JSON/stringify body))))
+                         (let* ((resp (await (funcall fetch-fn url init)))
+                                (status (or (get resp :status) 0))
+                                (text (await (js-call resp :text)))
+                                (parsed (if (> (js-length text) 0)
+                                          (try (JSON/parse text) (catch _e text))
+                                          nil)))
+                           (when (not (get resp :ok))
+                             (throw (make-bridge-error
+                                      status
+                                      (if (and parsed (= (value-type parsed) "object")) (get parsed :code) "HTTP_ERROR")
+                                      (if (and parsed (= (value-type parsed) "object") (get parsed :message))
+                                        (get parsed :message)
+                                        (str "HTTP " status " " method " " path)))))
+                           parsed))))))))
+
+  (defun create-hacos-client (opts)
+    (let ((transport (if (and opts (= (value-type (get opts :request)) "function"))
+                       opts
+                       (create-transport opts))))
+      (js-object
+        :schemaDigest CLIENT_SCHEMA_DIGEST
+        :routes ROUTES
+        :transport transport
+        :configure (lambda (next-opts)
+                     (if (= (value-type (get transport :configure)) "function")
+                       (js-call transport :configure next-opts)
+                       (js-object :baseUrl "" :hasToken false)))
+        :getConfig (lambda ()
+                     (if (= (value-type (get transport :getConfig)) "function")
+                       (js-call transport :getConfig)
+                       (js-object :baseUrl "" :hasToken false)))
+        :health (lambda (params) (health transport params))
+        :listSessions (lambda (params) (api-list-sessions transport params))
+        :createSession (lambda (body params) (api-create-session transport params body))
+        :getSession (lambda (id) (api-get-session transport (js-object :id id)))
+        :promptSession (lambda (id body) (api-prompt-session transport (js-object :id id) body))
+        :abortSession (lambda (id) (api-abort-session transport (js-object :id id)))
+        :replyPermission (lambda (id pid body) (api-reply-permission transport (js-object :id id :pid pid) body))
+        :replyQuestion (lambda (id qid body) (api-reply-question transport (js-object :id id :qid qid) body))
+        :listWorkspaces (lambda (params) (api-list-workspaces transport params))
+        :readPreview (lambda (body params) (api-read-preview transport params body))
+        :ptyList (lambda (params) (api-pty-list transport params))
+        :ptySpawn (lambda (body params) (api-pty-spawn transport params body))
+        :meshRpc (lambda (op body) (api-mesh-rpc transport (js-object :op op) body))
+        :imRequest (lambda (body params) (api-im-request transport params body))
+        :collabRequest (lambda (body params) (api-collab-request transport params body))
+        :roomsRequest (lambda (body params) (api-rooms-request transport params body)))))
+
+  (defconst makeBridgeError make-bridge-error)
+  (defconst createTransport create-transport)
+  (defconst createHacosClient create-hacos-client)
+
+  (export
+    make-bridge-error makeBridgeError
+    create-transport createTransport
+    create-hacos-client createHacosClient))

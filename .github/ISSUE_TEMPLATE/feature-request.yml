@@ -1,0 +1,14 @@
+name: Feature request
+description: Suggest an improvement to Hacos
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: What are you trying to do?
+      description: Describe the workflow and where you get stuck.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: How should Hacos help?

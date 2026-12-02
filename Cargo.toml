@@ -1,0 +1,91 @@
+[workspace]
+resolver = "2"
+members = [
+    "core/*",
+    "runtime/*",
+    "fabric/*",
+    "channels/*",
+    "review/*",
+    "edge",
+    "server/state-store",
+    "server/personal-vault",
+    "server/job-queue",
+    "server/kb-gateway",
+    "server/api-gateway",
+    "apps/*",
+    "tools/hacos-dev",
+    "tools/hacos-x",
+]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+license-file = "LICENSE"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+todo = "deny"
+dbg_macro = "deny"
+
+[workspace.dependencies]
+anyhow = "1"
+async-trait = "0.1"
+axum = { version = "0.8", features = ["ws", "json"] }
+base64 = "0.22"
+bytes = "1"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive", "env"] }
+crossterm = "0.28"
+flate2 = "1"
+futures-util = "0.3"
+gix = { version = "0.89", default-features = false, features = ["revision", "worktree-mutation"] }
+hex = "0.4"
+hmac = "0.12"
+http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server", "client"] }
+hyper-util = { version = "0.1", features = ["tokio", "http1"] }
+image = { version = "0.25", default-features = false, features = ["png", "ico"] }
+jsonwebtoken = "9"
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "tokio1-rustls-tls", "builder"] }
+lopdf = "0.35"
+mailparse = "0.15"
+muda = "0.15"
+nix = { version = "0.29", features = ["user", "process"] }
+octocrab = { version = "0.44", default-features = false, features = ["default-client", "follow-redirect", "rustls", "rustls-ring", "rustls-webpki-tokio", "retry", "timeout", "tracing"] }
+portable-pty = "0.9"
+qrcode = "0.14"
+ratatui = { version = "0.29", default-features = false, features = ["crossterm"] }
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+resvg = "0.50"
+rusqlite = { version = "0.32.1", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+sha2 = "0.10"
+sqlx = { version = "0.8.6", default-features = false, features = ["any", "sqlite", "postgres", "runtime-tokio", "tls-rustls-ring"] }
+tao = "0.32"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
+toml = "0.8"
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
+tray-icon = "0.19"
+url = "2"
+urlencoding = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+wry = "0.50"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

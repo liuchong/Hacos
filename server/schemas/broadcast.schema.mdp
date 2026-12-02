@@ -1,0 +1,20 @@
+# Sections
+
+| name | kind | required | additional |
+| --- | --- | --- | --- |
+| Broadcast | object | true | false |
+
+# Broadcast
+
+| name | type | required | enum | max_len |
+| --- | --- | --- | --- | --- |
+| mdp | string | true | 1.1 | 16 |
+| broadcast_id | string | true | | 128 |
+| team_id | string | true | | 128 |
+| from_actor | string | true | | 128 |
+| title | string | true | | 200 |
+| summary | string | true | | 2000 |
+| state | string | true | open, claimed, done, cancelled, expired | 32 |
+| claimed_by | string | false | | 128 |
+| lease_expires_at | string | false | | 64 |
+| created_at | string | true | | 64 |

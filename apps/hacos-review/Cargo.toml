@@ -1,0 +1,28 @@
+[package]
+name = "hacos-review"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[[bin]]
+name = "hacos-review"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+agent-engine = { path = "../../runtime/agent-engine" }
+anyhow.workspace = true
+clap.workspace = true
+domain-proto = { path = "../../core/domain-proto" }
+github-client = { path = "../../review/github-client" }
+http.workspace = true
+llm-gateway = { path = "../../runtime/llm-gateway" }
+pr-review = { path = "../../review/pr-review" }
+serde_json.workspace = true
+state-store = { path = "../../server/state-store" }
+tokio.workspace = true
+tool-runtime = { path = "../../runtime/tool-runtime" }
+url.workspace = true
+zeroize = "1"

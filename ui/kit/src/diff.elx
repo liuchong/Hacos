@@ -1,0 +1,113 @@
+(module hacos.kit.diff
+  (import "elide/core" signal)
+  (import "elide/dom" For Show)
+
+  (defun parse-unified-patch (patch-text)
+    (let ((lines (js-call (str (or patch-text "")) :split "\n"))
+          (rows (js-array))
+          (old-ln 0)
+          (new-ln 0)
+          (adds 0)
+          (dels 0))
+      (js-call lines :forEach (lambda (line)
+        (cond
+          ((or (js-call line :startsWith "diff ")
+               (js-call line :startsWith "index ")
+               (js-call line :startsWith "--- ")
+               (js-call line :startsWith "+++ "))
+            (js-call rows :push (js-object :kind "meta" :text line :oldLine "" :newLine "")))
+          ((js-call line :startsWith "@@")
+            (let ((m (js-call line :match (new globalThis/RegExp "@@ -(\\d+)(?:,\\d+)? \\+(\\d+)"))))
+              (when m
+                (setq old-ln (globalThis/Number (aref m 1)))
+                (setq new-ln (globalThis/Number (aref m 2)))))
+            (js-call rows :push (js-object :kind "hunk" :text line :oldLine "" :newLine "")))
+          ((js-call line :startsWith "+")
+            (setq adds (+ adds 1))
+            (js-call rows :push (js-object :kind "add" :text (js-call line :slice 1) :oldLine "" :newLine new-ln))
+            (setq new-ln (+ new-ln 1)))
+          ((js-call line :startsWith "-")
+            (setq dels (+ dels 1))
+            (js-call rows :push (js-object :kind "del" :text (js-call line :slice 1) :oldLine old-ln :newLine ""))
+            (setq old-ln (+ old-ln 1)))
+          (t
+            (when (or (> (js-length line) 0) (> old-ln 0) (> new-ln 0))
+              (js-call rows :push (js-object :kind "ctx" :text (if (js-call line :startsWith " ") (js-call line :slice 1) line) :oldLine (if (> old-ln 0) old-ln "") :newLine (if (> new-ln 0) new-ln "")))
+              (when (> old-ln 0) (setq old-ln (+ old-ln 1)))
+              (when (> new-ln 0) (setq new-ln (+ new-ln 1))))))))
+      (js-object :rows rows :additions adds :deletions dels)))
+
+  (defun compute-line-diff (old-text new-text)
+    (let* ((a (js-call (str (or old-text "")) :split "\n"))
+           (b (js-call (str (or new-text "")) :split "\n"))
+           (rows (js-array))
+           (adds 0)
+           (dels 0)
+           (max-len (Math/max (js-length a) (js-length b)))
+           (i 0))
+      (while (< i max-len)
+        (let ((has-a (< i (js-length a)))
+              (has-b (< i (js-length b)))
+              (va (if (< i (js-length a)) (aref a i) ""))
+              (vb (if (< i (js-length b)) (aref b i) "")))
+          (cond
+            ((and has-a has-b (= va vb))
+              (js-call rows :push (js-object :kind "ctx" :text va :oldLine (+ i 1) :newLine (+ i 1))))
+            (t
+              (when has-a
+                (setq dels (+ dels 1))
+                (js-call rows :push (js-object :kind "del" :text va :oldLine (+ i 1) :newLine "")))
+              (when has-b
+                (setq adds (+ adds 1))
+                (js-call rows :push (js-object :kind "add" :text vb :oldLine "" :newLine (+ i 1)))))))
+        (setq i (+ i 1)))
+      (js-object :rows rows :additions adds :deletions dels)))
+
+  (defun resolve-diff-data (props)
+    (let ((patch (get props :patch)))
+      (if (and patch (> (js-length (str patch)) 0))
+        (parse-unified-patch patch)
+        (compute-line-diff (get props :oldText) (get props :newText)))))
+
+  (defun DiffView (props)
+    (let* ((mode-pair (signal (or (get props :mode) "unified")))
+           (mode (aref mode-pair 0))
+           (set-mode (aref mode-pair 1))
+           (diff-data (lambda () (resolve-diff-data props))))
+      <div data-component="diff-view" data-mode={(funcall mode)} class={(str "hacos-diff-view " (or (get props :class) ""))}>
+        <div class="hacos-diff-header">
+          <div class="hacos-diff-title">
+            <span class="font-mono text-xs">{(or (get props :filename) "diff")}</span>
+            <span class="hacos-diff-stat-add">{(str "+" (get (funcall diff-data) :additions))}</span>
+            <span class="hacos-diff-stat-del">{(str "-" (get (funcall diff-data) :deletions))}</span>
+          </div>
+          <div class="flex items-center gap-1">
+            <button
+              type="button"
+              class={(if (= (funcall mode) "unified") "hacos-btn hacos-btn-primary hacos-btn-xs" "hacos-btn hacos-btn-ghost hacos-btn-xs")}
+              onClick={(lambda (_ev) (funcall set-mode "unified"))}
+            >Unified</button>
+            <button
+              type="button"
+              class={(if (= (funcall mode) "split") "hacos-btn hacos-btn-primary hacos-btn-xs" "hacos-btn hacos-btn-ghost hacos-btn-xs")}
+              onClick={(lambda (_ev) (funcall set-mode "split"))}
+            >Split</button>
+          </div>
+        </div>
+        <div class="hacos-diff-rows">
+          <For each={(lambda () (get (funcall diff-data) :rows))}>
+            {(lambda (row _i)
+              <div class={(str "hacos-diff-row hacos-diff-" (get (funcall row) :kind))} data-diff-kind={(get (funcall row) :kind)}>
+                <span class="hacos-diff-ln">{(str (get (funcall row) :oldLine))}</span>
+                <span class="hacos-diff-ln">{(str (get (funcall row) :newLine))}</span>
+                <span class="hacos-diff-sign">{(cond ((= (get (funcall row) :kind) "add") "+") ((= (get (funcall row) :kind) "del") "-") (t " "))}</span>
+                <span class="hacos-diff-code">{(get (funcall row) :text)}</span>
+              </div>)}
+          </For>
+        </div>
+      </div>))
+
+  (defconst parseUnifiedPatch parse-unified-patch)
+  (defconst computeLineDiff compute-line-diff)
+
+  (export DiffView parse-unified-patch parseUnifiedPatch compute-line-diff computeLineDiff))

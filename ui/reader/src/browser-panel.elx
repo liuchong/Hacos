@@ -1,0 +1,146 @@
+(module hacos.reader.browser_panel
+  (import "elide/core" signal)
+  (import "elide/dom" For Show)
+
+  (defun BrowserPanelView (props)
+    (let* ((panel-pair (signal "console"))
+           (subtab (aref panel-pair 0))
+           (set-subtab (aref panel-pair 1))
+           (url-draft-pair (signal ""))
+           (url-draft (aref url-draft-pair 0))
+           (set-url-draft (aref url-draft-pair 1))
+           (tabs (lambda ()
+                   (let ((raw (get props :tabs)))
+                     (cond
+                       ((= (value-type raw) "function") (funcall raw))
+                       ((Array/isArray raw) raw)
+                       (t (js-array))))))
+           (active-id (lambda () (or (get props :activeTabId) (and (> (js-length (funcall tabs)) 0) (get (aref (funcall tabs) 0) :id)) "")))
+           (active-tab (lambda ()
+                         (or (js-call (funcall tabs) :find (lambda (t-item) (= (get t-item :id) (funcall active-id))))
+                             (js-object :id "" :title "空白页" :url "about:blank"))))
+           (mode (lambda () (or (get props :mode) "ai")))
+           (effective-url (lambda ()
+                            (let ((d (funcall url-draft)))
+                              (if (> (js-length d) 0) d (or (get (funcall active-tab) :url) "about:blank"))))))
+      <div data-component="browser-panel" data-browser-mode={(funcall mode)} class={(str "hacos-browser-panel " (or (get props :class) ""))}>
+        <div class="hacos-browser-tabs">
+          <div class="flex items-center gap-1 overflow-x-auto">
+            <For each={tabs} key={(lambda (t-item _i) (get t-item :id))}>
+              {(lambda (tab _i)
+                <div
+                  data-tab-id={(get (funcall tab) :id)}
+                  data-active={(if (= (get (funcall tab) :id) (funcall active-id)) "true" "false")}
+                  class={(if (= (get (funcall tab) :id) (funcall active-id)) "hacos-browser-tab hacos-browser-tab-active" "hacos-browser-tab")}
+                >
+                  <button
+                    type="button"
+                    class="hacos-browser-tab-btn"
+                    onClick={(lambda (_ev)
+                                (funcall set-url-draft "")
+                                (when (= (value-type (get props :onSelectTab)) "function")
+                                  (js-call props :onSelectTab (get (funcall tab) :id))))}
+                  >{(or (get (funcall tab) :title) (get (funcall tab) :url) "新标签页")}</button>
+                  <button
+                    type="button"
+                    aria-label="关闭标签"
+                    class="hacos-browser-tab-close"
+                    onClick={(lambda (_ev)
+                                (when (= (value-type (get props :onCloseTab)) "function")
+                                  (js-call props :onCloseTab (get (funcall tab) :id))))}
+                  >×</button>
+                </div>)}
+            </For>
+          </div>
+          <button
+            type="button"
+            data-action="browser-new-tab"
+            class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+            onClick={(lambda (_ev) (when (= (value-type (get props :onNewTab)) "function") (js-call props :onNewTab)))}
+          >+ 标签页</button>
+        </div>
+
+        <div class="hacos-browser-nav">
+          <input
+            type="text"
+            aria-label="浏览器地址栏"
+            value={(funcall effective-url)}
+            onInput={(lambda (ev) (funcall set-url-draft (get (get ev :target) :value)))}
+            onKeyDown={(lambda (ev)
+                          (when (= (get ev :key) "Enter")
+                            (when (= (value-type (get props :onNavigate)) "function")
+                              (js-call props :onNavigate (funcall effective-url)))))}
+            class="hacos-input flex-1"
+          />
+          <button
+            type="button"
+            data-action="browser-go"
+            class="hacos-btn hacos-btn-secondary hacos-btn-sm"
+            onClick={(lambda (_ev)
+                        (when (= (value-type (get props :onNavigate)) "function")
+                          (js-call props :onNavigate (funcall effective-url))))}
+          >访问</button>
+          <button
+            type="button"
+            data-action="browser-takeover"
+            class={(if (= (funcall mode) "human") "hacos-btn hacos-btn-primary hacos-btn-sm" "hacos-btn hacos-btn-secondary hacos-btn-sm")}
+            onClick={(lambda (_ev)
+                        (when (= (value-type (get props :onToggleTakeover)) "function")
+                          (js-call props :onToggleTakeover (if (= (funcall mode) "human") "ai" "human"))))}
+          >{(if (= (funcall mode) "human") "归还 AI 控制" "人工接管")}</button>
+          <button
+            type="button"
+            data-action="browser-capture"
+            class="hacos-btn hacos-btn-ghost hacos-btn-sm"
+            onClick={(lambda (_ev) (when (= (value-type (get props :onCapture)) "function") (js-call props :onCapture)))}
+          >截图</button>
+        </div>
+
+        <div class="hacos-browser-stage">
+          <Show
+            when={(get props :screenshotUrl)}
+            fallback={<div class="hacos-browser-placeholder">{(str "当前页面：" (or (get (funcall active-tab) :url) "about:blank"))}</div>}
+          >
+            <img src={(get props :screenshotUrl)} alt="Browser viewport" class="hacos-browser-shot" />
+          </Show>
+        </div>
+
+        <div class="hacos-browser-devtools">
+          <div class="hacos-browser-subtabs">
+            <button type="button" onClick={(lambda (_ev) (funcall set-subtab "console"))} class={(if (= (funcall subtab) "console") "hacos-tab-btn active" "hacos-tab-btn")}>Console</button>
+            <button type="button" onClick={(lambda (_ev) (funcall set-subtab "network"))} class={(if (= (funcall subtab) "network") "hacos-tab-btn active" "hacos-tab-btn")}>Network</button>
+            <button type="button" onClick={(lambda (_ev) (funcall set-subtab "bookmarks"))} class={(if (= (funcall subtab) "bookmarks") "hacos-tab-btn active" "hacos-tab-btn")}>书签</button>
+            <button type="button" onClick={(lambda (_ev) (funcall set-subtab "history"))} class={(if (= (funcall subtab) "history") "hacos-tab-btn active" "hacos-tab-btn")}>历史</button>
+          </div>
+          <div class="hacos-browser-loglist">
+            <Show when={(= (funcall subtab) "console")}>
+              <For each={(lambda () (or (get props :consoleLogs) (js-array)))}>
+                {(lambda (entry _i) <div class="hacos-log-line">{(str "[" (or (get (funcall entry) :level) "log") "] " (or (get (funcall entry) :text) ""))}</div>)}
+              </For>
+            </Show>
+            <Show when={(= (funcall subtab) "network")}>
+              <For each={(lambda () (or (get props :networkLogs) (js-array)))}>
+                {(lambda (req _i) <div class="hacos-log-line">{(str (or (get (funcall req) :method) "GET") " " (or (get (funcall req) :status) 200) " " (or (get (funcall req) :url) ""))}</div>)}
+              </For>
+            </Show>
+            <Show when={(= (funcall subtab) "bookmarks")}>
+              <For each={(lambda () (or (get props :bookmarks) (js-array)))}>
+                {(lambda (bm _i)
+                  <button
+                    type="button"
+                    class="hacos-log-line text-left"
+                    onClick={(lambda (_ev) (when (= (value-type (get props :onNavigate)) "function") (js-call props :onNavigate (get (funcall bm) :url))))}
+                  >{(str (or (get (funcall bm) :title) "") " — " (or (get (funcall bm) :url) ""))}</button>)}
+              </For>
+            </Show>
+            <Show when={(= (funcall subtab) "history")}>
+              <For each={(lambda () (or (get props :history) (js-array)))}>
+                {(lambda (h _i)
+                  <div class="hacos-log-line">{(str (or (get (funcall h) :url) ""))}</div>)}
+              </For>
+            </Show>
+          </div>
+        </div>
+      </div>))
+
+  (export BrowserPanelView))

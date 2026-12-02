@@ -1,0 +1,32 @@
+[package]
+name = "job-queue"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+agent-protocol = { path = "../../runtime/agent-protocol" }
+domain-proto = { path = "../../core/domain-proto" }
+memory-store = { path = "../../runtime/memory-store" }
+apalis = { version = "0.7.4", default-features = false, features = ["limit"] }
+apalis-cron = "0.7.4"
+apalis-sql = { version = "0.7.4", default-features = false, features = ["sqlite", "postgres", "migrate", "tokio-comp"] }
+async-trait.workspace = true
+chrono.workspace = true
+chrono-tz = "0.10"
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+state-store = { path = "../state-store" }
+tempfile = "3"

@@ -1,0 +1,49 @@
+(module hacos.kit.code
+  (import "elide/core" signal)
+  (import "elide/dom" For Show)
+  (import "./highlight.eli" highlight-line-html)
+
+  (defun copy-text-safe (text)
+    (let ((nav (if (nullish? globalThis/navigator) undefined globalThis/navigator)))
+      (when (and nav (get nav :clipboard) (= (value-type (get (get nav :clipboard) :writeText)) "function"))
+        (try
+          (js-call (get nav :clipboard) :writeText text)
+          (catch _e nil)))))
+
+  (defun Code (props)
+    (let* ((copied-pair (signal false))
+           (copied (aref copied-pair 0))
+           (set-copied (aref copied-pair 1))
+           (code-str (lambda () (str (or (get props :code) ""))))
+           (lang (lambda () (str (or (get props :language) "text"))))
+           (show-lines (lambda () (not (= (get props :showLineNumbers) false))))
+           (lines (lambda () (js-call (funcall code-str) :split "\n"))))
+      <div data-component="code-view" class={(str "hacos-code-block " (or (get props :class) ""))}>
+        <div class="hacos-code-header">
+          <span class="hacos-code-meta">{(or (get props :filename) (funcall lang))}</span>
+          <button
+            type="button"
+            class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+            onClick={(lambda (_ev)
+                        (copy-text-safe (funcall code-str))
+                        (funcall set-copied t))}
+          >
+            {(if (funcall copied) "已复制" "复制")}
+          </button>
+        </div>
+        <div class="hacos-code-body">
+          <For each={lines}>
+            {(lambda (line idx)
+              <div class="hacos-code-line" data-line={(+ (funcall idx) 1)}>
+                <Show when={(funcall show-lines)}>
+                  <span class="hacos-code-ln">{(+ (funcall idx) 1)}</span>
+                </Show>
+                <span class="hacos-code-src" innerHTML={(highlight-line-html (funcall line) (funcall lang))} />
+              </div>)}
+          </For>
+        </div>
+      </div>))
+
+  (defconst CodeView Code)
+
+  (export Code CodeView))

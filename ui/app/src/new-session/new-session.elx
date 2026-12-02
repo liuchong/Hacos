@@ -1,0 +1,93 @@
+(module hacos.app.new_session
+  (import "elide/core" signal)
+  (import "elide/dom" Show)
+
+  (defun NewSessionView (props)
+    (let* ((store (get props :store))
+           (kind-pair (signal "git"))
+           (ws-kind (aref kind-pair 0))
+           (set-ws-kind (aref kind-pair 1))
+           (name-pair (signal ""))
+           (ws-name (aref name-pair 0))
+           (set-ws-name (aref name-pair 1))
+           (path-pair (signal ""))
+           (ws-path (aref path-pair 0))
+           (set-ws-path (aref path-pair 1))
+           (title-pair (signal "新对话"))
+           (ses-title (aref title-pair 0))
+           (set-ses-title (aref title-pair 1))
+           (wt-pair (signal t))
+           (use-worktree (aref wt-pair 0))
+           (set-use-worktree (aref wt-pair 1)))
+      <div data-component="new-session-view" class="hacos-new-session">
+        <h2 class="text-base font-semibold">创建工作区与新会话</h2>
+        <p class="text-xs opacity-75 mb-3">既支持 Git 仓库（可选隔离 Worktree），也支持直接打开普通办公文件夹。</p>
+
+        <div class="flex items-center gap-2 mb-3">
+          <button
+            type="button"
+            data-ws-kind="git"
+            class={(if (= (funcall ws-kind) "git") "hacos-btn hacos-btn-primary hacos-btn-sm" "hacos-btn hacos-btn-secondary hacos-btn-sm")}
+            onClick={(lambda (_ev) (funcall set-ws-kind "git"))}
+          >Git 仓库</button>
+          <button
+            type="button"
+            data-ws-kind="plain"
+            class={(if (= (funcall ws-kind) "plain") "hacos-btn hacos-btn-primary hacos-btn-sm" "hacos-btn hacos-btn-secondary hacos-btn-sm")}
+            onClick={(lambda (_ev) (funcall set-ws-kind "plain"))}
+          >普通办公文件夹 (非 Git)</button>
+        </div>
+
+        <div class="flex flex-col gap-3">
+          <input
+            type="text"
+            placeholder="工作区名称（如 2026-Q4-财报）"
+            value={(funcall ws-name)}
+            onInput={(lambda (ev) (funcall set-ws-name (get (get ev :target) :value)))}
+            class="hacos-input"
+          />
+          <input
+            type="text"
+            placeholder="目录路径（如 /workspace/docs 或 /repo/hacos）"
+            value={(funcall ws-path)}
+            onInput={(lambda (ev) (funcall set-ws-path (get (get ev :target) :value)))}
+            class="hacos-input"
+          />
+          <input
+            type="text"
+            placeholder="初始会话标题"
+            value={(funcall ses-title)}
+            onInput={(lambda (ev) (funcall set-ses-title (get (get ev :target) :value)))}
+            class="hacos-input"
+          />
+          <Show when={(= (funcall ws-kind) "git")}>
+            <label class="hacos-check-label text-xs">
+              <input
+                type="checkbox"
+                checked={(funcall use-worktree)}
+                onChange={(lambda (ev) (funcall set-use-worktree (not (not (get (get ev :target) :checked)))))}
+              />
+              <span>为本次任务创建独立 Git Worktree 分支</span>
+            </label>
+          </Show>
+
+          <div>
+            <button
+              type="button"
+              data-action="create-workspace-session"
+              class="hacos-btn hacos-btn-primary hacos-btn-md"
+              onClick={(lambda (_ev)
+                          (when store
+                            (let ((ws (js-call store :createWorkspace
+                                               (js-object
+                                                 :name (if (> (js-length (js-call (funcall ws-name) :trim)) 0) (funcall ws-name) "新工作区")
+                                                 :path (if (> (js-length (js-call (funcall ws-path) :trim)) 0) (funcall ws-path) "/workspace/office")
+                                                 :kind (funcall ws-kind)
+                                                 :branch (if (and (= (funcall ws-kind) "git") (funcall use-worktree)) "wt/task" "main")))))
+                              (js-call store :createSession (js-object :workspaceId (get ws :id) :title (funcall ses-title))))))}
+            >打开工作区并开始</button>
+          </div>
+        </div>
+      </div>))
+
+  (export NewSessionView))

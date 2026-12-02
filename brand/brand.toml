@@ -1,0 +1,28 @@
+[brand]
+app_name = "Hacos"
+cli_bin = "hacos"
+daemon_bin = "hacosd"
+server_bin = "hacos-hub"
+review_bin = "hacos-review"
+data_dir = ".hacos"
+bundle_id = "dev.hacos.desktop"
+url_scheme = "hacos"
+repository_url = "https://github.com/liuchong/Hacos"
+daemon_service_id = "dev.hacos.daemon"
+
+[desktop.stable]
+accent = "#0234C0"
+logo = "mascot-stable.png"
+dock = "dock-stable.png"
+
+[desktop.beta]
+label = "Beta"
+accent = "#0234C0"
+logo = "mascot-beta.png"
+dock = "dock-beta.png"
+
+[desktop.nightly]
+label = "Nightly"
+accent = "#DF7134"
+logo = "mascot-nightly.png"
+dock = "dock-nightly.png"

@@ -1,0 +1,62 @@
+(module hacos.build.check_greys
+  (import "node:fs" readFileSync)
+  (import "node:path" join relative)
+  (import "./fs-walk.eli" find-repo-root walk-files)
+
+  (defconst ALLOWED_NEUTRALS
+    (js-array
+      "#fbfbfb" "#ffffff" "#f5f5f5" "#eeeeee" "#e0e0e0" "#d2d2d2"
+      "#888888" "#6b6b6b" "#5c5c5c" "#3a3a3a" "#161616"
+      "#0c0c0c" "#1a1a1a" "#242424" "#2e2e2e" "#4b4b4b"
+      "#6a6a6a" "#8f8f8f" "#aeaeae" "#dbdbdb" "#fafafa"
+      "#000000" "#fff" "#000"))
+
+  (defun is-neutral-hex (hex)
+    (let ((low (js-call hex :toLowerCase)))
+      (or (and (= (js-length low) 4) (= (aref low 1) (aref low 2)) (= (aref low 2) (aref low 3)))
+          (and (= (js-length low) 7)
+               (= (js-call low :slice 1 3) (js-call low :slice 3 5))
+               (= (js-call low :slice 3 5) (js-call low :slice 5 7))))))
+
+  (defun scan-css-source (rel src)
+    (let ((lines (js-call src :split "\n"))
+          (problems (js-array))
+          (re (new globalThis/RegExp "#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})\\b" "g")))
+      (let ((idx 0))
+        (js-call lines :forEach (lambda (line)
+          (setq idx (+ idx 1))
+          (let ((trimmed (js-call line :trim)))
+            (when (and (not (js-call trimmed :startsWith "--"))
+                       (not (js-call trimmed :startsWith "/*"))
+                       (not (js-call trimmed :startsWith "*")))
+              (let ((matches (js-call line :match re)))
+                (when matches
+                  (js-call matches :forEach (lambda (hex)
+                    (let ((low (js-call hex :toLowerCase)))
+                      (when (and (is-neutral-hex low)
+                                 (< (js-call ALLOWED_NEUTRALS :indexOf low) 0))
+                        (js-call problems :push (str rel ":" idx " off-scale grey literal " hex)))))))))))))
+      problems))
+
+  (defun run-check-greys (root-dir)
+    (let* ((root (or root-dir (find-repo-root undefined)))
+           (css-files (walk-files (join root "ui") (js-array ".css")))
+           (problems (js-array)))
+      (js-call css-files :forEach (lambda (f)
+        (let ((errs (scan-css-source (relative root f) (readFileSync f "utf8"))))
+          (js-call errs :forEach (lambda (e)
+            (js-call problems :push e))))))
+      (js-object
+        :ok (= (js-length problems) 0)
+        :scannedFiles (js-length css-files)
+        :problems problems)))
+
+  (defun main (_args)
+    (let ((res (run-check-greys undefined)))
+      (when (not (get res :ok))
+        (js-call (get res :problems) :forEach (lambda (p)
+          (console/error (str "FAIL check-greys: " p))))
+        (process/exit 1))
+      (console/log (str "OK check-greys: " (get res :scannedFiles) " stylesheets clean"))))
+
+  (export scan-css-source run-check-greys main))

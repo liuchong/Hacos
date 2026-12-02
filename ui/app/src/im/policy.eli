@@ -1,0 +1,353 @@
+(module hacos.app.im.policy
+  ;; Shared IM channel policies, long-message collapse heuristic,
+  ;; Lark text/code formatting helpers, optimistic send queue, and unread/mute/pin helpers.
+
+  (defvar SHARED_IM_CHANNEL_POLICY
+    (js-object
+      :longMessageCollapse (js-object
+                             :enabled t
+                             :maxLines 12
+                             :compactMaxLines 8
+                             :maxChars 600
+                             :compactMaxChars 420
+                             :collapsedMaxHeightPx 264
+                             :compactCollapsedMaxHeightPx 184
+                             :expandLabel "展开全文"
+                             :collapseLabel "收起")
+      :bigEmoji (js-object
+                  :enabled t
+                  :maxCount 3
+                  :frameless t)
+      :composer (js-object
+                  :supportsMarkdown t
+                  :supportsCodeBlock t
+                  :supportsPreSendPreview t
+                  :supportsOptionalTitle false
+                  :autoUpgradeFencedCode false)
+      :readSync (js-object
+                  :supportsRemoteReadSync t
+                  :decoupledLocalClear t)))
+
+  (defvar IM_CHANNEL_POLICY_OVERRIDES
+    (js-object
+      :lark (js-object
+              :composer (js-object
+                          :supportsOptionalTitle t
+                          :autoUpgradeFencedCode t))))
+
+  (defun resolve-im-channel-policy (channel)
+    (let ((ovr (aref IM_CHANNEL_POLICY_OVERRIDES channel)))
+      (if (nullish? ovr)
+        SHARED_IM_CHANNEL_POLICY
+        (js-object
+          :longMessageCollapse (Object/assign (js-object) (get SHARED_IM_CHANNEL_POLICY :longMessageCollapse) (or (get ovr :longMessageCollapse) (js-object)))
+          :bigEmoji (Object/assign (js-object) (get SHARED_IM_CHANNEL_POLICY :bigEmoji) (or (get ovr :bigEmoji) (js-object)))
+          :composer (Object/assign (js-object) (get SHARED_IM_CHANNEL_POLICY :composer) (or (get ovr :composer) (js-object)))
+          :readSync (Object/assign (js-object) (get SHARED_IM_CHANNEL_POLICY :readSync) (or (get ovr :readSync) (js-object)))))))
+
+  (defun is-collapsible-kind (kind)
+    (or (= kind "text") (= kind "markdown") (= kind "post")))
+
+  (defun is-long-message-collapse-eligible (message)
+    (let* ((policy (get (resolve-im-channel-policy (get message :channel)) :longMessageCollapse))
+           (big-emoji (get message :bigEmoji))
+           (big-items (and big-emoji (get big-emoji :items)))
+           (meta (get message :meta)))
+      (if (not (get policy :enabled))
+        false
+        (if (= (get message :status) "recalled")
+          false
+          (if (and big-items (> (js-length big-items) 0))
+            false
+            (if (and meta
+                     (or (get meta :location)
+                         (get meta :calendar)
+                         (get meta :shareChat)
+                         (get meta :shareUser)
+                         (get meta :todo)
+                         (get meta :vote)
+                         (get meta :hongbao)
+                         (get meta :folder)
+                         (get meta :call)))
+              false
+              (or (not (nullish? (get message :card)))
+                  (is-collapsible-kind (get message :kind)))))))))
+
+  (defun extract-effective-message-text (message)
+    (let ((segments (js-array))
+          (card (get message :card))
+          (post (get message :post)))
+      (when card
+        (let ((title (js-call (str (or (get card :title) "")) :trim))
+              (sub (js-call (str (or (get card :subtitle) "")) :trim))
+              (body (js-call (str (or (get card :body) "")) :trim))
+              (notes (or (get card :notes) (js-array))))
+          (when (> (js-length title) 0) (js-call segments :push title))
+          (when (> (js-length sub) 0) (js-call segments :push sub))
+          (when (> (js-length body) 0) (js-call segments :push body))
+          (let ((ni 0) (nn (js-length notes)))
+            (while (< ni nn)
+              (let ((note (js-call (str (or (aref notes ni) "")) :trim)))
+                (when (> (js-length note) 0) (js-call segments :push note)))
+              (setq ni (1+ ni))))))
+      (when post
+        (let ((ptitle (js-call (str (or (get post :title) "")) :trim))
+              (paras (or (get post :paragraphs) (js-array))))
+          (when (> (js-length ptitle) 0) (js-call segments :push ptitle))
+          (let ((pi 0) (pn (js-length paras)))
+            (while (< pi pn)
+              (let* ((row (aref paras pi))
+                     (parts (js-array))
+                     (ri 0)
+                     (rn (js-length row)))
+                (while (< ri rn)
+                  (let* ((el (aref row ri))
+                         (tag (get el :tag)))
+                    (if (or (= tag "text") (= tag "a") (= tag "md") (= tag "code_block"))
+                      (when (get el :text) (js-call parts :push (get el :text)))
+                      (when (= tag "at")
+                        (js-call parts :push (str "@" (or (get el :userName) ""))))))
+                  (setq ri (1+ ri)))
+                (when (> (js-length parts) 0)
+                  (js-call segments :push (js-call parts :join " "))))
+              (setq pi (1+ pi))))))
+      (let* ((combined (js-call (js-call segments :join "\n") :trim))
+             (raw-text (or (get message :text) ""))
+             (raw-len (js-length (js-call raw-text :trim))))
+        (if (>= (js-length combined) raw-len) combined raw-text))))
+
+  (defun estimate-visual-line-count (text chars-per-line)
+    (let ((normalized (js-call (js-call text :replaceAll "\r\n" "\n") :trim)))
+      (if (= (js-length normalized) 0)
+        0
+        (let* ((lines (js-call normalized :split "\n"))
+               (n (js-length lines))
+               (total 0)
+               (i 0))
+          (while (< i n)
+            (let ((line (aref lines i)))
+              (setq total (+ total (Math/max 1 (Math/ceil (/ (js-length line) chars-per-line))))))
+            (setq i (1+ i)))
+          total))))
+
+  (defun evaluate-long-message-collapse (message options)
+    (let* ((policy (get (resolve-im-channel-policy (get message :channel)) :longMessageCollapse))
+           (compact (and (not (nullish? options)) (= (get options :compact) t)))
+           (collapsed-max-h (if compact (get policy :compactCollapsedMaxHeightPx) (get policy :collapsedMaxHeightPx)))
+           (expand-label (get policy :expandLabel))
+           (collapse-label (get policy :collapseLabel)))
+      (if (not (is-long-message-collapse-eligible message))
+        (js-object
+          :collapsible false
+          :estimatedLines 0
+          :charCount 0
+          :collapsedMaxHeightPx collapsed-max-h
+          :expandLabel expand-label
+          :collapseLabel collapse-label)
+        (let* ((effective (extract-effective-message-text message))
+               (char-count (js-length effective))
+               (chars-per-line (if compact 40 56))
+               (est-lines (estimate-visual-line-count effective chars-per-line))
+               (max-lines (if compact (get policy :compactMaxLines) (get policy :maxLines)))
+               (max-chars (if compact (get policy :compactMaxChars) (get policy :maxChars)))
+               (collapsible (or (> est-lines max-lines) (> char-count max-chars))))
+          (js-object
+            :collapsible collapsible
+            :estimatedLines est-lines
+            :charCount char-count
+            :collapsedMaxHeightPx collapsed-max-h
+            :expandLabel expand-label
+            :collapseLabel collapse-label)))))
+
+  ;; Pure Eliscript Lark formatting / HTML cleaning helpers (Q04/Q09: zero TS runtime dependency)
+  (defvar LARK_CODE_BLOCK_LANGUAGES
+    (js-array
+      (js-object :id "PLAIN_TEXT" :fence "")
+      (js-object :id "RUST" :fence "rust")
+      (js-object :id "ELISCRIPT" :fence "eliscript")
+      (js-object :id "PYTHON" :fence "python")
+      (js-object :id "JSON" :fence "json")
+      (js-object :id "SQL" :fence "sql")
+      (js-object :id "BASH" :fence "bash")
+      (js-object :id "YAML" :fence "yaml")
+      (js-object :id "MARKDOWN" :fence "markdown")))
+
+  (defun normalize-lark-code-language (lang)
+    (let ((u (js-call (js-call (str (or lang "PLAIN_TEXT")) :trim) :toUpperCase)))
+      (cond
+        ((or (= u "") (= u "TEXT") (= u "TXT")) "PLAIN_TEXT")
+        ((or (= u "RS") (= u "RUST")) "RUST")
+        ((or (= u "ELI") (= u "ELX") (= u "ELISCRIPT")) "ELISCRIPT")
+        ((or (= u "SH") (= u "ZSH") (= u "SHELL") (= u "BASH")) "BASH")
+        ((or (= u "YML") (= u "YAML")) "YAML")
+        ((or (= u "MD") (= u "MARKDOWN")) "MARKDOWN")
+        (t u))))
+
+  (defvar RE_FENCED_BLOCK (new globalThis/RegExp "(?:^|\\n)```[a-zA-Z0-9_+#.-]*\\n[\\s\\S]*?```"))
+  (defvar RE_CRLF (new globalThis/RegExp "\r\n" "g"))
+  (defvar RE_TRAILING_NL (new globalThis/RegExp "\\n+$"))
+  (defvar RE_PIPE_TABLE (new globalThis/RegExp "^[ \\t]*\\|?.+\\|[ \\t]*\\n[ \\t]*\\|?[ \\t]*:?-{3,}:?" "m"))
+
+  (defun has-fenced-code-block (text)
+    (js-call RE_FENCED_BLOCK :test (str (or text ""))))
+
+  (defun clean-lark-html-text (raw)
+    (let ((s (str (or raw ""))))
+      (-> s
+        (js-call :replaceAll "<br/>" "\n")
+        (js-call :replaceAll "<br />" "\n")
+        (js-call :replaceAll "<br>" "\n")
+        (js-call :replaceAll "&lt;" "<")
+        (js-call :replaceAll "&gt;" ">")
+        (js-call :replaceAll "&amp;" "&"))))
+
+  (defun format-fenced-code-snippet (code language)
+    (let* ((normalized-id (normalize-lark-code-language language))
+           (option (js-call LARK_CODE_BLOCK_LANGUAGES :find (lambda (item) (= (get item :id) normalized-id))))
+           (fence-lang (if (= normalized-id "PLAIN_TEXT")
+                         ""
+                         (or (and option (get option :fence))
+                             (js-call normalized-id :toLowerCase))))
+           (backtick-run 3))
+      (while (js-call code :includes (js-call "`" :repeat backtick-run))
+        (setq backtick-run (1+ backtick-run)))
+      (let* ((fence (js-call "`" :repeat backtick-run))
+             (clean-code (js-call (js-call code :replace RE_CRLF "\n") :replace RE_TRAILING_NL "")))
+        (str fence fence-lang "\n" clean-code "\n" fence))))
+
+  (defun resolve-lark-delivery-preview-badge (input)
+    (let ((kind (get input :kind))
+          (channel (or (get input :channel) "lark"))
+          (auth-mode (get input :authMode))
+          (text (or (get input :text) ""))
+          (code-lang (get input :codeLanguage)))
+      (cond
+        ((= kind "code")
+          (let ((lang (normalize-lark-code-language code-lang)))
+            (if (= channel "lark")
+              (js-object :label (str "飞书代码块 · " lang) :detail "以飞书富文本原生 code_block 标签发送（带语言标识与复制按钮）")
+              (js-object :label (str "代码块 · " lang) :detail "以 Markdown 代码块发送"))))
+        ((= kind "markdown")
+          (if (= channel "lark")
+            (if (and (= auth-mode "bot") (js-call RE_PIPE_TABLE :test text))
+              (js-object :label "飞书 Markdown 卡片" :detail "通过飞书 Card 2.0 markdown 组件发送")
+              (js-object :label "飞书 Markdown 富文本" :detail "通过飞书 post 原生 md 与 code_block 发送"))
+            (js-object :label "Markdown" :detail "以富文本 Markdown 发送")))
+        ((and (= channel "lark") (has-fenced-code-block text))
+          (js-object :label "飞书富文本（含原生代码块）" :detail "将自动把 ```lang 代码段升级为飞书原生 code_block 渲染"))
+        (t
+          (js-object :label "纯文本预览" :detail "按纯文本发送")))))
+
+  ;; Conversation identity + mute / pin / read-sync helpers
+  (defun im-conversation-key (channel conversation-id)
+    (str (or channel "lark") ":" (or conversation-id "")))
+
+  (defun compute-visible-unread-count (conv)
+    (let ((raw (or (and conv (get conv :unreadCount)) 0)))
+      (if (and conv (get conv :muted)) 0 raw)))
+
+  (defun mark-conversation-local-read (conversations conversation-id)
+    (js-call (or conversations (js-array)) :map
+      (lambda (c)
+        (if (= (get c :conversationId) conversation-id)
+          (Object/assign (js-object) c (js-object :unreadCount 0 :localClearedAt (Date/now)))
+          c))))
+
+  (defun toggle-conversation-mute (conversations conversation-id)
+    (js-call (or conversations (js-array)) :map
+      (lambda (c)
+        (if (= (get c :conversationId) conversation-id)
+          (Object/assign (js-object) c (js-object :muted (not (not (not (get c :muted))))))
+          c))))
+
+  (defun toggle-conversation-pin (conversations conversation-id)
+    (js-call (or conversations (js-array)) :map
+      (lambda (c)
+        (if (= (get c :conversationId) conversation-id)
+          (Object/assign (js-object) c (js-object :pinned (not (not (not (get c :pinned))))))
+          c))))
+
+  ;; Q13: Pure Eliscript optimistic IM write queue (queued -> acked / failed -> retry / rollback)
+  (defun create-im-optimistic-queue (&optional initial-entries)
+    (or initial-entries (js-array)))
+
+  (defun enqueue-optimistic-message (queue item)
+    (let* ((client-id (or (get item :clientId) (str "opt-" (Date/now) "-" (Math/floor (* (Math/random) 10000)))))
+           (entry (Object/assign (js-object) item
+                    (js-object
+                      :clientId client-id
+                      :status "queued"
+                      :attempts 1
+                      :createdAt (or (get item :createdAt) (Date/now))
+                      :error nil))))
+      (js-object
+        :entry entry
+        :queue (js-call (or queue (js-array)) :concat (js-array entry)))))
+
+  (defun ack-optimistic-message (queue client-id server-message-id)
+    (js-call (or queue (js-array)) :map
+      (lambda (e)
+        (if (= (get e :clientId) client-id)
+          (Object/assign (js-object) e (js-object :status "acked" :messageId server-message-id :error nil))
+          e))))
+
+  (defun fail-optimistic-message (queue client-id error-text)
+    (js-call (or queue (js-array)) :map
+      (lambda (e)
+        (if (= (get e :clientId) client-id)
+          (Object/assign (js-object) e (js-object :status "failed" :error (str (or error-text "发送失败"))))
+          e))))
+
+  (defun retry-optimistic-message (queue client-id)
+    (js-call (or queue (js-array)) :map
+      (lambda (e)
+        (if (= (get e :clientId) client-id)
+          (Object/assign (js-object) e (js-object :status "queued" :attempts (1+ (or (get e :attempts) 1)) :error nil))
+          e))))
+
+  (defun rollback-optimistic-message (queue client-id)
+    (js-call (or queue (js-array)) :filter
+      (lambda (e) (not (= (get e :clientId) client-id)))))
+
+  ;; Inline text tokenizer preserving Lark [alias] emoji tags + mentions + URLs
+  (defvar RE_INLINE_EMOJI_OR_TOKEN
+    (new globalThis/RegExp "(\\[([A-Za-z0-9_\\u4e00-\\u9fa5+-]{1,24})\\]|https?:\\/\\/[^\\s<>()]+|@[\\u4e00-\\u9fa5\\w.-]{1,40})" "g"))
+
+  (defun tokenize-im-rich-inline (raw)
+    (let ((text (clean-lark-html-text raw))
+          (out (js-array))
+          (last 0)
+          (match nil))
+      (Reflect/set RE_INLINE_EMOJI_OR_TOKEN "lastIndex" 0)
+      (setq match (js-call RE_INLINE_EMOJI_OR_TOKEN :exec text))
+      (while (not (nullish? match))
+        (let ((idx (get match :index))
+              (full (aref match 0))
+              (alias (aref match 2)))
+          (when (> idx last)
+            (js-call out :push (js-object :kind "text" :text (js-call text :slice last idx))))
+          (cond
+            (alias
+              (js-call out :push (js-object :kind "emoji" :alias alias :raw full)))
+            ((js-call full :startsWith "http")
+              (js-call out :push (js-object :kind "link" :url full :label full)))
+            (t
+              (js-call out :push (js-object :kind "mention" :label full))))
+          (setq last (+ idx (js-length full))))
+        (setq match (js-call RE_INLINE_EMOJI_OR_TOKEN :exec text)))
+      (when (< last (js-length text))
+        (js-call out :push (js-object :kind "text" :text (js-call text :slice last))))
+      (if (> (js-length out) 0)
+        out
+        (js-array (js-object :kind "text" :text text)))))
+
+  (export
+    SHARED_IM_CHANNEL_POLICY IM_CHANNEL_POLICY_OVERRIDES
+    resolve-im-channel-policy is-long-message-collapse-eligible evaluate-long-message-collapse
+    LARK_CODE_BLOCK_LANGUAGES normalize-lark-code-language has-fenced-code-block
+    clean-lark-html-text format-fenced-code-snippet resolve-lark-delivery-preview-badge
+    im-conversation-key compute-visible-unread-count
+    mark-conversation-local-read toggle-conversation-mute toggle-conversation-pin
+    create-im-optimistic-queue enqueue-optimistic-message ack-optimistic-message
+    fail-optimistic-message retry-optimistic-message rollback-optimistic-message
+    tokenize-im-rich-inline))

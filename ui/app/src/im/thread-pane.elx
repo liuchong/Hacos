@@ -1,0 +1,94 @@
+(module hacos.app.im.thread_pane
+  (import "elide/core" signal)
+  (import "elide/dom" Show For)
+  (import "./message-content.elx" ImMessageContentElx)
+
+  (defun ImThreadPaneElx (props)
+    (let* ((reply-pair (signal ""))
+           (reply-text (aref reply-pair 0))
+           (set-reply-text (aref reply-pair 1))
+           (root (lambda () (get props :rootMessage)))
+           (replies (lambda () (or (get props :replies) (js-array))))
+           (unread-count (lambda () (or (get props :threadUnreadCount) 0)))
+           (submit-reply
+             (lambda ()
+               (let ((clean (js-call (str (or (funcall reply-text) "")) :trim))
+                     (root-msg (funcall root)))
+                 (when (and (> (js-length clean) 0) root-msg (= (value-type (get props :onSendThreadReply)) "function"))
+                   (js-call props :onSendThreadReply (get root-msg :id) clean)
+                   (funcall set-reply-text ""))))))
+      <aside data-testid="im-thread-pane" class="hacos-im-thread-pane">
+        <div class="flex items-center justify-between gap-2 border-b border-v2-border-border-muted pb-2">
+          <div class="flex items-center gap-1.5">
+            <span class="text-xs font-semibold">话题详情</span>
+            <span class="hacos-badge">{(str (js-length (funcall replies)) " 条回复")}</span>
+            <Show when={(> (funcall unread-count) 0)}>
+              <span data-testid="im-thread-unread-badge" class="hacos-badge hacos-badge-accent">
+                {(str (funcall unread-count) " 未读")}
+              </span>
+            </Show>
+          </div>
+          <div class="flex items-center gap-1">
+            <Show when={(and (> (funcall unread-count) 0) (= (value-type (get props :onMarkThreadRead)) "function"))}>
+              <button
+                type="button"
+                data-testid="im-thread-mark-read"
+                class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+                onClick={(lambda (_ev) (when (funcall root) (js-call props :onMarkThreadRead (get (funcall root) :id))))}
+              >清零话题未读</button>
+            </Show>
+            <Show when={(= (value-type (get props :onClose)) "function")}>
+              <button
+                type="button"
+                data-testid="im-thread-close"
+                class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+                onClick={(lambda (_ev) (js-call props :onClose))}
+              >关闭</button>
+            </Show>
+          </div>
+        </div>
+
+        <Show when={(not (nullish? (funcall root)))}>
+          <div class="flex-1 overflow-y-auto flex flex-col gap-2 py-2">
+            <div data-testid="im-thread-root" class="border-b border-v2-border-border-muted pb-2">
+              <ImMessageContentElx
+                message={(funcall root)}
+                compact={t}
+                onToggleReaction={(get props :onToggleReaction)}
+                onQuoteToInlineAi={(get props :onQuoteToInlineAi)}
+              />
+            </div>
+
+            <div data-testid="im-thread-replies" class="flex flex-col gap-2">
+              <For each={(funcall replies)} key={(lambda (r i) (or (get r :id) (str i)))}>
+                {(lambda (r _i)
+                  <ImMessageContentElx
+                    message={(r)}
+                    compact={t}
+                    onToggleReaction={(get props :onToggleReaction)}
+                    onQuoteToInlineAi={(get props :onQuoteToInlineAi)}
+                  />)}
+              </For>
+            </div>
+          </div>
+        </Show>
+
+        <div class="flex gap-1.5 border-t border-v2-border-border-muted pt-2">
+          <input
+            type="text"
+            data-testid="im-thread-reply-input"
+            placeholder="在话题内回复（应用 8 行紧凑折叠）..."
+            class="hacos-input flex-1"
+            value={(funcall reply-text)}
+            onInput={(lambda (ev) (funcall set-reply-text (get (get ev :target) :value)))}
+          />
+          <button
+            type="button"
+            data-testid="im-thread-reply-submit"
+            class="hacos-btn hacos-btn-primary hacos-btn-xs"
+            onClick={(lambda (_ev) (funcall submit-reply))}
+          >回复</button>
+        </div>
+      </aside>))
+
+  (export ImThreadPaneElx))

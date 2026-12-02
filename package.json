@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "hacos",
+  "description": "Unified pure Rust + Eliscript AI agent workspace, mesh control plane, and multi-surface client",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.4",
+  "scripts": {
+    "dev": "cargo run --offline --locked -p hacos-desktop",
+    "dev:web": "bun --cwd ui run build",
+    "build:ui": "bun run --cwd ui build",
+    "build:mobile": "bun run --cwd ui build:mobile",
+    "build:desktop": "cargo build --offline --locked --release -p hacos-desktop",
+    "build:desktop:stable": "cargo build --offline --locked --release -p hacos-desktop",
+    "build:desktop:beta": "cargo build --offline --locked --release -p hacos-desktop",
+    "build:desktop:nightly": "cargo build --offline --locked --release -p hacos-desktop",
+    "dev:desktop": "cargo run --offline --locked -p hacos-desktop -- --channel stable",
+    "dev:desktop:stable": "cargo run --offline --locked -p hacos-desktop -- --channel stable",
+    "dev:desktop:beta": "cargo run --offline --locked -p hacos-desktop -- --channel beta",
+    "dev:desktop:nightly": "cargo run --offline --locked -p hacos-desktop -- --channel nightly",
+    "icons:channels": "cargo --offline x --no-auto brand-assets",
+    "lint": "bun ui/run.mjs ui/build/build.eli && bun ui/run.mjs ui/build/vscode.eli --check",
+    "test": "bun ui/run.mjs ui/build/test-runner.eli ui/build/tests ui/elide/tests ui/theme/tests ui/bridge/tests ui/kit/tests ui/reader/tests ui/app/tests mobile/tests sdks/vscode/tests",
+    "pack": "cargo --offline x --no-auto package",
+    "check": "cargo --offline x --no-auto check-prepush",
+    "prepare": "husky"
+  },
+  "workspaces": {
+    "packages": [
+      "ui",
+      "ui/elide"
+    ]
+  },
+  "devDependencies": {
+    "husky": "9.1.7"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/liuchong/Hacos"
+  },
+  "license": "1PL-1.0"
+}

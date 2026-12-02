@@ -1,0 +1,129 @@
+{
+  "version": "1.0.0",
+  "title": "Hacos Unified Workspace API",
+  "description": "Authoritative contract for hacosd HTTP, SSE, WebSocket and 5-UDS control interfaces",
+  "entities": [
+    {
+      "name": "SessionInfo",
+      "fields": [
+        { "name": "id", "kind": "string", "required": true },
+        { "name": "workspace_id", "kind": "string", "required": true },
+        { "name": "title", "kind": "string", "required": false },
+        { "name": "role", "kind": "string", "required": true },
+        { "name": "mode", "kind": "string", "required": true },
+        { "name": "status", "kind": "string", "required": true },
+        { "name": "created_at", "kind": "i64", "required": true },
+        { "name": "updated_at", "kind": "i64", "required": true }
+      ]
+    },
+    {
+      "name": "TurnRequest",
+      "fields": [
+        { "name": "session_id", "kind": "string", "required": true },
+        { "name": "prompt", "kind": "string", "required": true },
+        { "name": "model_id", "kind": "string", "required": false },
+        { "name": "provider_id", "kind": "string", "required": false },
+        { "name": "mode", "kind": "string", "required": false }
+      ]
+    },
+    {
+      "name": "PermissionReply",
+      "fields": [
+        { "name": "decision", "kind": "string", "required": true },
+        { "name": "remember_scope", "kind": "string", "required": false },
+        { "name": "reason", "kind": "string", "required": false }
+      ]
+    },
+    {
+      "name": "QuestionReply",
+      "fields": [
+        { "name": "answers", "kind": "string_list", "required": true }
+      ]
+    },
+    {
+      "name": "WorkspaceInfo",
+      "fields": [
+        { "name": "id", "kind": "string", "required": true },
+        { "name": "root_path", "kind": "string", "required": true },
+        { "name": "name", "kind": "string", "required": true },
+        { "name": "is_git", "kind": "bool", "required": true },
+        { "name": "branch", "kind": "string", "required": false }
+      ]
+    },
+    {
+      "name": "FilePreviewRequest",
+      "fields": [
+        { "name": "workspace_root", "kind": "string", "required": true },
+        { "name": "target_path", "kind": "string", "required": true },
+        { "name": "offset", "kind": "i64", "required": false },
+        { "name": "limit", "kind": "i64", "required": false },
+        { "name": "mode", "kind": "string", "required": false }
+      ]
+    },
+    {
+      "name": "PtySpawnRequest",
+      "fields": [
+        { "name": "command", "kind": "string", "required": true },
+        { "name": "args", "kind": "string_list", "required": false },
+        { "name": "cwd", "kind": "string", "required": true },
+        { "name": "cols", "kind": "i64", "required": true },
+        { "name": "rows", "kind": "i64", "required": true },
+        { "name": "title", "kind": "string", "required": false }
+      ]
+    },
+    {
+      "name": "PtySessionInfo",
+      "fields": [
+        { "name": "id", "kind": "string", "required": true },
+        { "name": "pid", "kind": "i64", "required": false },
+        { "name": "title", "kind": "string", "required": true },
+        { "name": "running", "kind": "bool", "required": true }
+      ]
+    },
+    {
+      "name": "MeshRpcRequest",
+      "fields": [
+        { "name": "op", "kind": "string", "required": true },
+        { "name": "input", "kind": "json", "required": false }
+      ]
+    },
+    {
+      "name": "ImActionRequest",
+      "fields": [
+        { "name": "action", "kind": "string", "required": true },
+        { "name": "channel", "kind": "string", "required": false },
+        { "name": "conversation_id", "kind": "string", "required": false },
+        { "name": "payload", "kind": "json", "required": false }
+      ]
+    },
+    {
+      "name": "WorkspaceEvent",
+      "fields": [
+        { "name": "seq", "kind": "i64", "required": true },
+        { "name": "ts_ms", "kind": "i64", "required": true },
+        { "name": "session_id", "kind": "string", "required": false },
+        { "name": "kind", "kind": "string", "required": true },
+        { "name": "payload", "kind": "json", "required": true }
+      ]
+    }
+  ],
+  "endpoints": [
+    { "id": "health", "op": "health", "method": "GET", "path": "/health", "summary": "Daemon and gateway health check", "response": "json" },
+    { "id": "list_sessions", "op": "api-list-sessions", "method": "GET", "path": "/api/v1/sessions", "summary": "List workspace sessions", "response": "SessionInfo[]" },
+    { "id": "create_session", "op": "api-create-session", "method": "POST", "path": "/api/v1/sessions", "summary": "Create workspace session", "request": "SessionInfo", "response": "SessionInfo" },
+    { "id": "get_session", "op": "api-get-session", "method": "GET", "path": "/api/v1/sessions/{id}", "summary": "Get session detail", "response": "SessionInfo" },
+    { "id": "prompt_session", "op": "api-prompt-session", "method": "POST", "path": "/api/v1/sessions/{id}/prompt", "summary": "Run turn on session", "request": "TurnRequest", "response": "json" },
+    { "id": "abort_session", "op": "api-abort-session", "method": "POST", "path": "/api/v1/sessions/{id}/abort", "summary": "Abort running turn", "response": "json" },
+    { "id": "reply_permission", "op": "api-reply-permission", "method": "POST", "path": "/api/v1/sessions/{id}/permissions/{pid}/reply", "summary": "Approve or deny pending permission request", "request": "PermissionReply", "response": "json" },
+    { "id": "reply_question", "op": "api-reply-question", "method": "POST", "path": "/api/v1/sessions/{id}/questions/{qid}/reply", "summary": "Answer interactive question request", "request": "QuestionReply", "response": "json" },
+    { "id": "list_workspaces", "op": "api-list-workspaces", "method": "GET", "path": "/api/v1/workspaces", "summary": "List registered workspaces and worktrees", "response": "WorkspaceInfo[]" },
+    { "id": "read_preview", "op": "api-read-preview", "method": "POST", "path": "/api/v1/reader/preview", "summary": "Preview local file within workspace capability", "request": "FilePreviewRequest", "response": "json" },
+    { "id": "pty_list", "op": "api-pty-list", "method": "GET", "path": "/api/v1/pty", "summary": "List active PTY sessions", "response": "PtySessionInfo[]" },
+    { "id": "pty_spawn", "op": "api-pty-spawn", "method": "POST", "path": "/api/v1/pty", "summary": "Spawn persistent PTY session", "request": "PtySpawnRequest", "response": "PtySessionInfo" },
+    { "id": "events_stream", "op": "api-events-stream", "method": "GET", "path": "/api/v1/events", "summary": "Subscribe to ordered workspace SSE event stream", "response": "WorkspaceEvent" },
+    { "id": "mesh_rpc", "op": "api-mesh-rpc", "method": "POST", "path": "/mesh/{op}", "summary": "Invoke GEPO 0.2 mesh operation", "request": "MeshRpcRequest", "response": "json" },
+    { "id": "im_request", "op": "api-im-request", "method": "POST", "path": "/api/im/request", "summary": "Execute Lark IM action", "request": "ImActionRequest", "response": "json" },
+    { "id": "collab_request", "op": "api-collab-request", "method": "POST", "path": "/api/collab/rpc", "summary": "Execute collaboration hub operation", "request": "MeshRpcRequest", "response": "json" },
+    { "id": "rooms_request", "op": "api-rooms-request", "method": "POST", "path": "/api/rooms/rpc", "summary": "Execute shared AI room operation", "request": "MeshRpcRequest", "response": "json" }
+  ]
+}

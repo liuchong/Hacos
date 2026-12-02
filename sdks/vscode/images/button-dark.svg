@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="48" y1="32" x2="464" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0A1120"/>
+      <stop offset="100%" stop-color="#162A4F"/>
+    </linearGradient>
+    <linearGradient id="ringGrad" x1="100" y1="100" x2="412" y2="412" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#818CF8"/>
+    </linearGradient>
+    <filter id="dockShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#020617" flood-opacity="0.38"/>
+    </filter>
+  </defs>
+  <g>
+    <circle cx="256" cy="256" r="158" stroke="url(#ringGrad)" stroke-width="22" stroke-dasharray="222 26" stroke-dashoffset="13"/>
+    <circle cx="256" cy="98" r="11" fill="#38BDF8"/>
+    <circle cx="256" cy="414" r="11" fill="#818CF8"/>
+    <path d="M174 172V340" stroke="#F8FAFC" stroke-width="32" stroke-linecap="round"/>
+    <path d="M338 172V340" stroke="#F8FAFC" stroke-width="32" stroke-linecap="round"/>
+    <path d="M174 306L256 172L338 306" stroke="#F8FAFC" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M198 276H314" stroke="#38BDF8" stroke-width="22" stroke-linecap="round"/>
+    <circle cx="256" cy="222" r="13" fill="#38BDF8"/>
+  </g>
+</svg>

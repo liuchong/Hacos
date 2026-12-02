@@ -1,0 +1,48 @@
+(module hacos.app.im.audio_player
+  (import "elide/core" signal)
+  (import "elide/dom" Show)
+
+  (defun format-duration (sec)
+    (let* ((total (Math/max 0 (Math/round (or sec 0))))
+           (m (Math/floor (/ total 60)))
+           (s (% total 60)))
+      (str m ":" (if (< s 10) (str "0" s) (str s)))))
+
+  (defun ImAudioPlayerElx (props)
+    (let* ((playing-pair (signal false))
+           (playing (aref playing-pair 0))
+           (set-playing (aref playing-pair 1))
+           (tx-open-pair (signal false))
+           (tx-open (aref tx-open-pair 0))
+           (set-tx-open (aref tx-open-pair 1))
+           (audio (lambda () (or (get props :audio) (js-object))))
+           (transcript (lambda () (or (get (funcall audio) :transcript) "")))
+           (has-tx (lambda () (> (js-length (funcall transcript)) 0))))
+      <div data-testid="im-audio-player" class="hacos-im-audio-card">
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            data-testid="im-audio-toggle-play"
+            aria-label={(if (funcall playing) "暂停语音" "播放语音")}
+            class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+            onClick={(lambda (_ev) (funcall set-playing (not (funcall playing))))}
+          >{(if (funcall playing) "暂停" "播放")}</button>
+          <span class="font-mono text-xs">{(format-duration (get (funcall audio) :durationSec))}</span>
+          <span class="text-xs opacity-70">语音消息</span>
+          <Show when={(funcall has-tx)}>
+            <button
+              type="button"
+              data-testid="im-audio-toggle-transcript"
+              class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+              onClick={(lambda (_ev) (funcall set-tx-open (not (funcall tx-open))))}
+            >{(if (funcall tx-open) "隐藏转写" "查看转写")}</button>
+          </Show>
+        </div>
+        <Show when={(and (funcall has-tx) (funcall tx-open))}>
+          <div data-testid="im-audio-transcript" class="mt-1.5 text-xs leading-relaxed opacity-90">
+            {(funcall transcript)}
+          </div>
+        </Show>
+      </div>))
+
+  (export ImAudioPlayerElx format-duration))

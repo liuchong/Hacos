@@ -1,0 +1,64 @@
+(module hacos.kit.sanitize
+  (defun escape-html (raw)
+    (let ((s (str (if (nullish? raw) "" raw))))
+      (-> s
+        (js-call :replace (new globalThis/RegExp "&" "g") "&amp;")
+        (js-call :replace (new globalThis/RegExp "<" "g") "&lt;")
+        (js-call :replace (new globalThis/RegExp ">" "g") "&gt;")
+        (js-call :replace (new globalThis/RegExp "\"" "g") "&quot;")
+        (js-call :replace (new globalThis/RegExp "'" "g") "&#39;"))))
+
+  (defun sanitize-url (raw)
+    (let* ((s (js-call (str (if (nullish? raw) "" raw)) :trim))
+           (low (js-call s :toLowerCase)))
+      (cond
+        ((= (js-length s) 0) "")
+        ((or (js-call low :startsWith "javascript:")
+             (js-call low :startsWith "vbscript:")
+             (js-call low :startsWith "file:")
+             (js-call low :startsWith "data:text/html"))
+          "")
+        ((or (js-call low :startsWith "https:")
+             (js-call low :startsWith "http:")
+             (js-call low :startsWith "mailto:")
+             (js-call low :startsWith "oc:")
+             (js-call low :startsWith "hacos:")
+             (js-call low :startsWith "data:image/")
+             (js-call s :startsWith "/")
+             (js-call s :startsWith "./")
+             (js-call s :startsWith "../")
+             (js-call s :startsWith "#"))
+          s)
+        ((>= (js-call s :indexOf ":") 0) "")
+        (t s))))
+
+  (defun sanitize-html (raw)
+    (let ((s (str (if (nullish? raw) "" raw))))
+      ;; Remove dangerous executable containers first
+      (setq s (js-call s :replace (new globalThis/RegExp "<(script|iframe|object|embed|style|form|meta|link)\\b[\\s\\S]*?<\\/\\1>" "gi") ""))
+      (setq s (js-call s :replace (new globalThis/RegExp "<(script|iframe|object|embed|style|form|meta|link)\\b[^>]*\\/?>" "gi") ""))
+      ;; Strip inline event handlers like onclick= / onerror=
+      (setq s (js-call s :replace (new globalThis/RegExp "\\son[a-z0-9_-]+\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s>]+)" "gi") ""))
+      ;; Neutralize unsafe href/src URIs
+      (setq s (js-call s :replace (new globalThis/RegExp "(href|src)\\s*=\\s*\"([^\"]*)\"" "gi")
+                       (lambda (_m attr val)
+                         (let ((safe (sanitize-url val)))
+                           (if (> (js-length safe) 0)
+                             (str attr "=\"" (escape-html safe) "\"")
+                             (str attr "=\"#\""))))))
+      (setq s (js-call s :replace (new globalThis/RegExp "(href|src)\\s*=\\s*'([^']*)'" "gi")
+                       (lambda (_m attr val)
+                         (let ((safe (sanitize-url val)))
+                           (if (> (js-length safe) 0)
+                             (str attr "=\"" (escape-html safe) "\"")
+                             (str attr "=\"#\""))))))
+      s))
+
+  (defconst escapeHtml escape-html)
+  (defconst sanitizeUrl sanitize-url)
+  (defconst sanitizeHtml sanitize-html)
+
+  (export
+    escape-html escapeHtml
+    sanitize-url sanitizeUrl
+    sanitize-html sanitizeHtml))

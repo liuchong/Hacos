@@ -1,0 +1,21 @@
+(module hacos.reader.index
+  (import "./classifier.eli" classify-file-format classifyFileFormat is-safe-external-url isSafeExternalUrl file-extension)
+  (import "./patchmark.elx" PatchMarkCodeView)
+  (import "./diagrams.elx" parse-mermaid-graph render-mermaid-svg render-latex-html MermaidView MathView)
+  (import "./data-views.elx" parse-csv-rows JsonTreeView CsvTableView MediaViewer)
+  (import "./office.elx" OfficePreviewView)
+  (import "./reader-view.elx" RemoteEnvBadge LocalReaderView)
+  (import "./browser-panel.elx" BrowserPanelView)
+  (import "./file-tree.elx" flatten-tree VirtualFileTree)
+
+  (export
+    classify-file-format classifyFileFormat
+    is-safe-external-url isSafeExternalUrl
+    file-extension
+    PatchMarkCodeView
+    parse-mermaid-graph render-mermaid-svg render-latex-html MermaidView MathView
+    parse-csv-rows JsonTreeView CsvTableView MediaViewer
+    OfficePreviewView
+    RemoteEnvBadge LocalReaderView
+    BrowserPanelView
+    flatten-tree VirtualFileTree))

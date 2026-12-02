@@ -1,0 +1,49 @@
+(module hacos.build.vite_config
+  (import "node:path" join)
+  (import "@tailwindcss/vite" :default tailwindcss)
+  (import "vite-plugin-pwa" VitePWA)
+  (import "./vite-elx-plugin.eli" make-elx-vite-plugin)
+
+  (defun make-mobile-index-plugin ()
+    (js-object
+      :name "hacos:mobile-index-html"
+      :enforce "post"
+      :generateBundle (js* "(function(_opts, bundle) { const a = bundle['mobile.html']; if (a) { this.emitFile({ type: 'asset', fileName: 'index.html', source: a.source }); delete bundle['mobile.html']; } })")))
+
+  (defun create-vite-config (ui-dir)
+    (lambda (env)
+      (let* ((mode (or (and env (get env :mode)) "web"))
+             (is-mobile (= mode "mobile"))
+             (entry-html (join ui-dir (if is-mobile "mobile.html" "index.html")))
+             (plugins (js-array
+                        (tailwindcss)
+                        (make-elx-vite-plugin ui-dir))))
+        (when is-mobile
+          (js-call plugins :push (make-mobile-index-plugin)))
+        (js-call plugins :push
+          (VitePWA (js-object
+                     :registerType "autoUpdate"
+                     :injectRegister false
+                     :manifest (js-object
+                                 :name "Hacos"
+                                 :short_name "Hacos"
+                                 :theme_color "#0234C0"
+                                 :background_color "#fbfbfb"
+                                 :display "standalone"
+                                 :start_url "./"))))
+        (js-object
+          :configFile false
+          :root ui-dir
+          :base (if is-mobile "./" "/")
+          :plugins plugins
+          :server (js-object :host "0.0.0.0" :allowedHosts t :port 3000)
+          :build (js-object
+                   :assetsDir "_assets"
+                   :target "esnext"
+                   :outDir (if is-mobile "dist-mobile" "dist")
+                   :emptyOutDir t
+                   :sourcemap (not is-mobile)
+                   :rollupOptions (js-object :input entry-html))))))
+
+  (defconst createViteConfig create-vite-config)
+  (export create-vite-config createViteConfig))

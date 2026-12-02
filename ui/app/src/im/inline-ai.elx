@@ -1,0 +1,176 @@
+(module hacos.app.im.inline_ai
+  (import "elide/core" signal)
+  (import "elide/dom" Show For)
+
+  ;; Strict local-only Inline AI assistant panel inside IM.
+  ;; HARD INVARIANT: Never accepts or triggers any outbound IM send RPC.
+
+  (defun call-opt1 (fn a)
+    (when (= (value-type fn) "function")
+      (funcall fn a)))
+
+  (defun ImInlineAiCardElx (props)
+    (let* ((prompt-pair (signal ""))
+           (prompt (aref prompt-pair 0))
+           (set-prompt (aref prompt-pair 1))
+           (turns-pair (signal (or (get props :initialTurns) (js-array))))
+           (turns (aref turns-pair 0))
+           (set-turns (aref turns-pair 1))
+           (busy-pair (signal false))
+           (busy (aref busy-pair 0))
+           (set-busy (aref busy-pair 1))
+           (quotes (lambda () (or (get props :quotedMessages) (js-array))))
+           (conv-id (lambda () (or (get props :conversationId) "")))
+           (submit-local-question
+             (lambda (custom-q)
+               (let* ((raw-q (if (= (value-type custom-q) "string") custom-q (funcall prompt)))
+                      (clean-q (js-call (str (or raw-q "")) :trim))
+                      (ctx-quotes (js-call (funcall quotes) :slice)))
+                 (when (> (js-length clean-q) 0)
+                   (let ((user-turn (js-object :id (str "ai-u-" (Date/now)) :role "user" :text clean-q :quoteCount (js-length ctx-quotes))))
+                     (funcall set-turns (js-call (funcall turns) :concat (js-array user-turn)))
+                     (funcall set-prompt "")
+                     (let ((ask-fn (get props :onAskLocalAi)))
+                       (if (= (value-type ask-fn) "function")
+                         (progn
+                           (funcall set-busy t)
+                           (js-call
+                             (js-call
+                               (Promise/resolve (funcall ask-fn (js-object
+                                                                  :conversationId (funcall conv-id)
+                                                                  :prompt clean-q
+                                                                  :quotes ctx-quotes
+                                                                  :zeroOutbound t)))
+                               :then (lambda (reply)
+                                       (let ((txt (if (= (value-type reply) "string")
+                                                    reply
+                                                    (or (and reply (get reply :text)) "已完成本地分析（未向群聊外发任何消息）。"))))
+                                         (funcall set-turns
+                                           (js-call (funcall turns) :concat
+                                             (js-array (js-object :id (str "ai-a-" (Date/now)) :role "assistant" :text txt)))))))
+                             :finally (lambda () (funcall set-busy false))))
+                         (funcall set-turns
+                           (js-call (funcall turns) :concat
+                             (js-array (js-object
+                                         :id (str "ai-a-" (Date/now))
+                                         :role "assistant"
+                                         :text (str "[本地只读摘要 · 引用 " (js-length ctx-quotes) " 条] " clean-q)))))))))))))
+      <aside
+        data-testid="im-inline-ai-card"
+        data-zero-outbound="true"
+        class="hacos-im-inline-ai"
+      >
+        <div class="flex items-center justify-between gap-2 border-b border-v2-border-border-muted pb-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span class="text-xs font-semibold">Inline AI 本地助手</span>
+              <span data-testid="im-inline-ai-isolation-badge" class="hacos-badge hacos-badge-accent">
+                零外发隔离
+              </span>
+            </div>
+            <div class="text-[11px] opacity-75">仅本地阅读与分析 · 严禁自动外发到飞书群聊</div>
+          </div>
+          <Show when={(= (value-type (get props :onClose)) "function")}>
+            <button
+              type="button"
+              data-testid="im-inline-ai-close"
+              class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+              onClick={(lambda (_ev) (js-call props :onClose))}
+            >关闭</button>
+          </Show>
+        </div>
+
+        <div class="flex flex-col gap-1.5" data-testid="im-inline-ai-quotes">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-medium opacity-80">
+              {(str "多级引用上下文 (" (js-length (funcall quotes)) ")")}
+            </span>
+            <Show when={(> (js-length (funcall quotes)) 0)}>
+              <button
+                type="button"
+                data-testid="im-inline-ai-clear-quotes"
+                class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+                onClick={(lambda (_ev)
+                           (when (= (value-type (get props :onClearQuotes)) "function")
+                             (js-call props :onClearQuotes)))}
+              >清空引用</button>
+            </Show>
+          </div>
+          <Show when={(= (js-length (funcall quotes)) 0)}>
+            <div class="text-[11px] opacity-65">点击消息上的「引用到 Inline AI」可多条注入上下文。</div>
+          </Show>
+          <Show when={(> (js-length (funcall quotes)) 0)}>
+            <div class="flex flex-col gap-1">
+              <For each={(funcall quotes)} key={(lambda (q _i) (or (get q :id) (str _i)))}>
+                {(lambda (q _i)
+                  <div data-testid={(str "im-inline-ai-quote-" (get (q) :id))} class="hacos-im-quote-chip">
+                    <div class="min-w-0 flex-1">
+                      <span class="font-medium text-[11px]">{(or (get (q) :author) "成员")}</span>
+                      <span class="mx-1 opacity-50">:</span>
+                      <span class="truncate text-[11px]">{(or (get (q) :text) "")}</span>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid={(str "im-inline-ai-remove-quote-" (get (q) :id))}
+                      class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+                      onClick={(lambda (_ev) (call-opt1 (get props :onRemoveQuote) (get (q) :id)))}
+                    >×</button>
+                  </div>)}
+              </For>
+            </div>
+          </Show>
+        </div>
+
+        <div class="flex-1 overflow-y-auto flex flex-col gap-2 min-h-[120px]" data-testid="im-inline-ai-turns">
+          <For each={(funcall turns)} key={(lambda (tr _i) (get tr :id))}>
+            {(lambda (tr _i)
+              <div
+                data-testid={(str "im-inline-ai-turn-" (get (tr) :role))}
+                class={(if (= (get (tr) :role) "user") "hacos-msg-card" "hacos-card")}
+              >
+                <div class="text-[10.5px] opacity-70">
+                  {(if (= (get (tr) :role) "user") "本地提问" "Hacos 本地分析（不出群）")}
+                </div>
+                <div class="mt-1 text-xs leading-relaxed whitespace-pre-wrap">{(get (tr) :text)}</div>
+              </div>)}
+          </For>
+        </div>
+
+        <div class="flex flex-wrap gap-1">
+          <button
+            type="button"
+            data-testid="im-inline-ai-quick-summarize"
+            class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+            onClick={(lambda (_ev) (funcall submit-local-question "请汇总以上引用消息的核心结论，仅生成本地参考。")) }
+          >总结引用消息</button>
+          <button
+            type="button"
+            data-testid="im-inline-ai-quick-actions"
+            class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+            onClick={(lambda (_ev) (funcall submit-local-question "从当前消息中提取可执行的 TODO 行动清单。")) }
+          >提取行动清单</button>
+        </div>
+
+        <div class="flex flex-col gap-1.5 border-t border-v2-border-border-muted pt-2">
+          <textarea
+            rows="2"
+            data-testid="im-inline-ai-input"
+            placeholder="针对消息内容在本地续聊（不会发到飞书群）..."
+            class="hacos-textarea w-full"
+            value={(funcall prompt)}
+            onInput={(lambda (ev) (funcall set-prompt (get (get ev :target) :value)))}
+          />
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10.5px] opacity-70">物理禁止外发通道</span>
+            <button
+              type="button"
+              data-testid="im-inline-ai-submit"
+              disabled={(funcall busy)}
+              class="hacos-btn hacos-btn-primary hacos-btn-xs"
+              onClick={(lambda (_ev) (funcall submit-local-question nil))}
+            >{(if (funcall busy) "分析中..." "仅本地提问")}</button>
+          </div>
+        </div>
+      </aside>))
+
+  (export ImInlineAiCardElx))

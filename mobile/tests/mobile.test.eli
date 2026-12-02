@@ -1,0 +1,126 @@
+(module hacos.mobile.tests
+  (import "node:crypto" createCipheriv createPrivateKey createPublicKey diffieHellman generateKeyPairSync hkdfSync randomBytes)
+  (import "../src/native-bridge.eli"
+    decrypt-sealed-push-envelope
+    parse-hacos-deep-link
+    create-capacitor-mobile-bridge
+    attach-capacitor-mobile-bridge)
+
+  (defun seal-envelope (recipient-pub-der payload)
+    (let* ((eph (generateKeyPairSync "x25519"
+                  (js-object
+                    :publicKeyEncoding (js-object :type "spki" :format "der")
+                    :privateKeyEncoding (js-object :type "pkcs8" :format "der"))))
+           (eph-priv (createPrivateKey (js-object :key (get eph :privateKey) :format "der" :type "pkcs8")))
+           (rec-pub (createPublicKey (js-object :key recipient-pub-der :format "der" :type "spki")))
+           (shared (diffieHellman (js-object :privateKey eph-priv :publicKey rec-pub)))
+           (nonce (randomBytes 12))
+           (aes-key (Buffer/from (hkdfSync "sha256" shared nonce (Buffer/from "hacos-push-v1" "utf8") 32)))
+           (cipher (createCipheriv "aes-256-gcm" aes-key nonce)))
+      (js-call cipher :setAAD (Buffer/from (get payload :notificationId) "utf8"))
+      (let* ((ct (Buffer/concat (js-array
+                                  (js-call cipher :update (Buffer/from (JSON/stringify payload) "utf8"))
+                                  (js-call cipher :final))))
+             (tag (js-call cipher :getAuthTag)))
+        (js-object
+          :notificationId (get payload :notificationId)
+          :version 1
+          :ephemeralPublicKey (js-call (get eph :publicKey) :toString "base64url")
+          :nonce (js-call nonce :toString "base64url")
+          :ciphertext (js-call ct :toString "base64url")
+          :tag (js-call tag :toString "base64url")
+          :createdAt (get payload :createdAt)))))
+
+  (defun runTests (ctx)
+    (let ((test-fn (get ctx :test))
+          (assert-true (get ctx :assertTrue))
+          (assert-eq (get ctx :assertEq)))
+
+      (funcall test-fn "mobile PushCrypto v1 sealed envelope decrypts roundtrip and rejects tampered AAD" (lambda ()
+        (let* ((kp (generateKeyPairSync "x25519"
+                     (js-object
+                       :publicKeyEncoding (js-object :type "spki" :format "der")
+                       :privateKeyEncoding (js-object :type "pkcs8" :format "der"))))
+               (priv-b64 (js-call (get kp :privateKey) :toString "base64url"))
+               (payload (js-object
+                          :notificationId "notif-1"
+                          :kind "approval_required"
+                          :sessionID "ses-9"
+                          :title "Run build?"
+                          :body "cargo clippy"
+                          :deepLink "hacos://session/ses-9"
+                          :createdAt 1760000000))
+               (env (seal-envelope (get kp :publicKey) payload))
+               (dec (decrypt-sealed-push-envelope env priv-b64)))
+          (funcall assert-eq (get dec :notificationId) "notif-1" "notificationId roundtrip")
+          (funcall assert-eq (get dec :sessionID) "ses-9" "sessionID roundtrip")
+          (funcall assert-eq (get dec :deepLink) "hacos://session/ses-9" "deepLink roundtrip")
+
+          (let ((tampered (Object/assign (js-object) env (js-object :notificationId "notif-tampered")))
+                (rejected false))
+            (try
+              (decrypt-sealed-push-envelope tampered priv-b64)
+              (catch _err (setq rejected t)))
+            (funcall assert-true rejected "tampered AAD must fail GCM tag verification")))))
+
+      (funcall test-fn "mobile deep-link parser handles hacos://session, im, rooms and pair URIs" (lambda ()
+        (let ((s (parse-hacos-deep-link "hacos://session/ses-42?tab=diff"))
+              (im (parse-hacos-deep-link "hacos://im/lark/oc_123"))
+              (rm (parse-hacos-deep-link "hacos://rooms/r-7"))
+              (pr (parse-hacos-deep-link "hacos://pair?code=xyz")))
+          (funcall assert-eq (get s :kind) "session" "session kind")
+          (funcall assert-eq (get s :route) "/sessions/ses-42?tab=diff" "session route")
+          (funcall assert-eq (get im :kind) "im" "im kind")
+          (funcall assert-eq (get im :route) "/im/lark/oc_123" "im route")
+          (funcall assert-eq (get rm :kind) "rooms" "rooms kind")
+          (funcall assert-eq (get rm :route) "/rooms/r-7" "rooms route")
+          (funcall assert-eq (get pr :kind) "pair" "pair kind"))))
+
+      (funcall test-fn "mobile createCapacitorMobileBridge handles vault secrets, haptics and listeners" (async ()
+        (let* ((pref-store (new globalThis/Map))
+               (listeners (new globalThis/Map))
+               (haptic-log (js-array))
+               (plugins (js-object
+                          :platformName "ios"
+                          :preferences (js-object
+                                         :get (async (o) (js-object :value (or (js-call pref-store :get (get o :key)) nil)))
+                                         :set (async (o) (js-call pref-store :set (get o :key) (get o :value)))
+                                         :remove (async (o) (js-call pref-store :delete (get o :key))))
+                          :haptics (js-object
+                                     :impact (async (o) (js-call haptic-log :push (get o :style)))
+                                     :notification (async (o) (js-call haptic-log :push (get o :type))))
+                          :app (js-object
+                                 :addListener (async (ev cb)
+                                                (js-call listeners :set ev cb)
+                                                (js-object :remove (async () (js-call listeners :delete ev)))))
+                          :network (js-object
+                                     :addListener (async (ev cb)
+                                                    (js-call listeners :set ev cb)
+                                                    (js-object :remove (async () (js-call listeners :delete ev)))))))
+               (bridge (attach-capacitor-mobile-bridge plugins))
+               (seen-urls (js-array))
+               (resumed 0)
+               (online 0))
+          (await (js-call bridge :writeSecret "token" "sec-abc"))
+          (funcall assert-eq (js-call pref-store :get "hacos_vault:token") "sec-abc" "vault prefix applied")
+          (funcall assert-eq (await (js-call bridge :readSecret "token")) "sec-abc" "secret read back")
+          (await (js-call bridge :deleteSecret "token"))
+          (funcall assert-eq (await (js-call bridge :readSecret "token")) undefined "secret deleted")
+
+          (await (js-call bridge :haptic "light"))
+          (await (js-call bridge :haptic "success"))
+          (funcall assert-eq (aref haptic-log 0) "LIGHT" "light haptic")
+          (funcall assert-eq (aref haptic-log 1) "SUCCESS" "success haptic")
+
+          (js-call bridge :onDeepLink (lambda (u) (js-call seen-urls :push u)))
+          (js-call bridge :onAppResume (lambda () (setq resumed (+ resumed 1))))
+          (js-call bridge :onNetworkOnline (lambda () (setq online (+ online 1))))
+          (await (Promise/resolve))
+          (funcall (js-call listeners :get "appUrlOpen") (js-object :url "hacos://im/lark/oc_1"))
+          (funcall (js-call listeners :get "appStateChange") (js-object :isActive t))
+          (funcall (js-call listeners :get "networkStatusChange") (js-object :connected t))
+          (funcall assert-eq (aref seen-urls 0) "hacos://im/lark/oc_1" "deep link delivered")
+          (funcall assert-eq resumed 1 "resume delivered")
+          (funcall assert-eq online 1 "network online delivered"))))))
+
+  (export runTests))

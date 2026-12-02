@@ -1,0 +1,570 @@
+(module hacos.app.mesh.subscriptions_rules
+  (import "elide/core" signal computed)
+  (import "elide/dom" Show For on-mount)
+  (import "../../../bridge/history.eli" createHistory)
+
+  (defconst RULE_TEMPLATES
+    (js-array
+      (js-object
+        :id "mention-reply"
+        :name "@我即响应（默认助手路由）"
+        :ruleSpec (js-object
+                    :kind "any"
+                    :branches (js-array
+                                (js-object :kind "mentioned_self")
+                                (js-object :kind "addressed_self")))
+        :markdown "# 响应原则\n仅回复明确提及我的消息；处理中保留 Working 表情，完成后以 replyContextId 原路回复。")
+      (js-object
+        :id "alert-triage"
+        :name "生产告警关键词分诊"
+        :ruleSpec (js-object
+                    :kind "all"
+                    :branches (js-array
+                                (js-object :kind "keyword" :value "告警")
+                                (js-object :kind "not" :branch (js-object :kind "keyword" :value "已忽略"))))
+        :markdown "# 告警分诊\n先查近期变更与错误率基线；未确认根因前严禁直接改线上配置。")
+      (js-object
+        :id "thread-followup"
+        :name "话题跟进"
+        :ruleSpec (js-object
+                    :kind "all"
+                    :branches (js-array
+                                (js-object :kind "addressed_self")
+                                (js-object :kind "channel" :value "lark")))
+        :markdown "# 话题跟进\n沿当前话题上下文连续跟踪，完成关键节点后调用 mesh_acknowledge。")
+      (js-object
+        :id "cross-node-relay"
+        :name "跨机中继转发"
+        :ruleSpec (js-object
+                    :kind "all"
+                    :branches (js-array
+                                (js-object :kind "regex" :value "^#dispatch\\b")
+                                (js-object :kind "first_line" :value "dispatch")))
+        :markdown "# Relay 协同\n按群级抢占锁执行任务，通过 remote-reply 保留原身份字段回发。")))
+
+  (defun count-branches (node)
+    (if (nullish? node)
+      0
+      (let ((k (get node :kind)))
+        (cond
+          ((or (= k "all") (= k "any"))
+            (let ((arr (or (get node :branches) (js-array)))
+                  (sum 0)
+                  (i 0))
+              (while (< i (js-length arr))
+                (setq sum (+ sum (count-branches (aref arr i))))
+                (setq i (1+ i)))
+              (1+ sum)))
+          ((= k "not")
+            (1+ (count-branches (get node :branch))))
+          (t 1)))))
+
+  (defun clone-json (obj)
+    (JSON/parse (JSON/stringify obj)))
+
+  (defun update-tree-node (root path updater)
+    (let ((copy (clone-json root)))
+      (if (= (js-length path) 0)
+        (funcall updater copy)
+        (let ((cur copy)
+              (i 0))
+          (while (< i (1- (js-length path)))
+            (let ((seg (aref path i)))
+              (if (= seg "not")
+                (setq cur (get cur :branch))
+                (setq cur (aref (get cur :branches) seg))))
+            (setq i (1+ i)))
+          (let ((last-seg (aref path (1- (js-length path)))))
+            (if (= last-seg "not")
+              (put cur :branch (funcall updater (get cur :branch)))
+              (put (get cur :branches) last-seg (funcall updater (aref (get cur :branches) last-seg)))))
+          copy))))
+
+  (defun RuleBranchEditor (props)
+    (let* ((node (lambda () (get props :node)))
+           (path (lambda () (get props :path)))
+           (kind (lambda () (or (get (funcall node) :kind) "keyword")))
+           (is-group (lambda () (or (= (funcall kind) "all") (= (funcall kind) "any"))))
+           (is-not (lambda () (= (funcall kind) "not")))
+           (has-val (lambda () (or (= (funcall kind) "channel")
+                                   (= (funcall kind) "chat_id")
+                                   (= (funcall kind) "sender")
+                                   (= (funcall kind) "keyword")
+                                   (= (funcall kind) "regex")
+                                   (= (funcall kind) "first_line"))))
+           (is-hit (lambda ()
+                     (let ((hits (get props :matchedPaths))
+                           (pk (js-call (funcall path) :join ".")))
+                       (and (Array/isArray hits) (js-call hits :includes pk))))))
+      <div
+        class="flex flex-col gap-2 rounded-lg border p-2.5 text-xs"
+        class:border-v2-border-border-muted={(not (funcall is-hit))}
+        class:border-v2-border-border-focus={(funcall is-hit)}
+        data-testid={(str "rule-node-" (if (= (js-length (funcall path)) 0) "root" (js-call (funcall path) :join "-")))}
+      >
+        <div class="flex flex-wrap items-center gap-2">
+          <select
+            class="hacos-select-native"
+            value={(funcall kind)}
+            onChange={(lambda (ev)
+                        (let ((nk (get (get ev :target) :value)))
+                          (funcall (get props :onChangeNode) (funcall path)
+                                   (cond
+                                     ((or (= nk "all") (= nk "any"))
+                                       (js-object :kind nk :branches (js-array (js-object :kind "mentioned_self"))))
+                                     ((= nk "not")
+                                       (js-object :kind "not" :branch (js-object :kind "keyword" :value "")))
+                                     ((or (= nk "mentioned_self") (= nk "addressed_self"))
+                                       (js-object :kind nk))
+                                     (t (js-object :kind nk :value ""))))))}
+          >
+            <option value="all">ALL（全部满足）</option>
+            <option value="any">ANY（任一满足）</option>
+            <option value="not">NOT（取反）</option>
+            <option value="mentioned_self">@提及我</option>
+            <option value="addressed_self">向我发问/追问</option>
+            <option value="channel">通道（lark）</option>
+            <option value="chat_id">会话 ID</option>
+            <option value="sender">发送者</option>
+            <option value="keyword">关键词包含</option>
+            <option value="regex">正则匹配</option>
+            <option value="first_line">首行前缀</option>
+          </select>
+
+          <Show when={(funcall has-val)}>
+            <input
+              type="text"
+              placeholder="匹配值"
+              class="hacos-input flex-1 min-w-[140px]"
+              value={(or (get (funcall node) :value) "")}
+              onInput={(lambda (ev)
+                          (let ((v (get (get ev :target) :value))
+                                (cur (clone-json (funcall node))))
+                            (put cur :value v)
+                            (funcall (get props :onChangeNode) (funcall path) cur)))}
+            />
+          </Show>
+
+          <Show when={(funcall is-group)}>
+            <button
+              type="button"
+              class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+              onClick={(lambda (_ev)
+                          (let* ((cur (clone-json (funcall node)))
+                                 (arr (or (get cur :branches) (js-array))))
+                            (js-call arr :push (js-object :kind "keyword" :value ""))
+                            (put cur :branches arr)
+                            (funcall (get props :onChangeNode) (funcall path) cur)))}
+            >+ 添加分支</button>
+          </Show>
+
+          <Show when={(> (js-length (funcall path)) 0)}>
+            <button
+              type="button"
+              class="hacos-btn hacos-btn-danger hacos-btn-xs"
+              onClick={(lambda (_ev) (funcall (get props :onRemoveNode) (funcall path)))}
+            >移除</button>
+          </Show>
+        </div>
+
+        <Show when={(funcall is-group)}>
+          <div class="flex flex-col gap-2 pl-4 border-l border-v2-border-border-muted">
+            <For each={(or (get (funcall node) :branches) (js-array))} key={(lambda (_c idx) (str idx))}>
+              {(lambda (child idx)
+                <RuleBranchEditor
+                  node={(child)}
+                  path={(js-call (funcall path) :concat (js-array (idx)))}
+                  matchedPaths={(get props :matchedPaths)}
+                  onChangeNode={(get props :onChangeNode)}
+                  onRemoveNode={(get props :onRemoveNode)}
+                />)}
+            </For>
+          </div>
+        </Show>
+
+        <Show when={(funcall is-not)}>
+          <div class="pl-4 border-l border-v2-border-border-muted">
+            <RuleBranchEditor
+              node={(or (get (funcall node) :branch) (js-object :kind "keyword" :value ""))}
+              path={(js-call (funcall path) :concat (js-array "not"))}
+              matchedPaths={(get props :matchedPaths)}
+              onChangeNode={(get props :onChangeNode)}
+              onRemoveNode={(get props :onRemoveNode)}
+            />
+          </div>
+        </Show>
+      </div>))
+
+  (defun SubscriptionsRulesCenter (props)
+    (let* ((default-sub (js-object
+                          :id "sub_default"
+                          :name "@我即响应（默认路由）"
+                          :revision 1
+                          :enabled t
+                          :targetKey "internal:ses-1"
+                          :ruleSpec (js-object :kind "any" :branches (js-array (js-object :kind "mentioned_self")))))
+           (subs-pair (signal (js-array default-sub)))
+           (subs (js-nth 0 subs-pair))
+           (set-subs (js-nth 1 subs-pair))
+           (sel-pair (signal default-sub))
+           (selected (js-nth 0 sel-pair))
+           (set-selected (js-nth 1 sel-pair))
+           (view-tab-pair (signal "tree"))
+           (view-tab (js-nth 0 view-tab-pair))
+           (set-view-tab (js-nth 1 view-tab-pair))
+           (rule-history (createHistory (get default-sub :ruleSpec) undefined))
+           (json-draft-pair (signal (JSON/stringify (get default-sub :ruleSpec) nil 2)))
+           (json-draft (js-nth 0 json-draft-pair))
+           (set-json-draft (js-nth 1 json-draft-pair))
+           (mdp-draft-pair (signal ""))
+           (mdp-draft (js-nth 0 mdp-draft-pair))
+           (set-mdp-draft (js-nth 1 mdp-draft-pair))
+           (preview-pair (signal (js-object :matchedEvents (js-array) :matchedPaths (js-array) :summary "")))
+           (preview-res (js-nth 0 preview-pair))
+           (set-preview-res (js-nth 1 preview-pair))
+           (replay-ids-pair (signal ""))
+           (replay-ids (js-nth 0 replay-ids-pair))
+           (set-replay-ids (js-nth 1 replay-ids-pair))
+           (status-pair (signal ""))
+           (status-msg (js-nth 0 status-pair))
+           (set-status-msg (js-nth 1 status-pair))
+           (custom-tpl-pair (signal (js-array)))
+           (custom-tpls (js-nth 0 custom-tpl-pair))
+           (set-custom-tpls (js-nth 1 custom-tpl-pair))
+           (tpl-name-pair (signal ""))
+           (tpl-name (js-nth 0 tpl-name-pair))
+           (set-tpl-name (js-nth 1 tpl-name-pair))
+           (client (lambda () (get props :meshClient)))
+           (sync-rule-tree
+             (lambda (next-tree push-hist)
+               (let ((branches (count-branches next-tree)))
+                 (if (or (< branches 1) (> branches 64))
+                   (funcall set-status-msg (str "分支数量需在 1..64 之间（当前: " branches "）"))
+                   (progn
+                     (when push-hist
+                       (js-call rule-history :push next-tree))
+                     (funcall set-json-draft (JSON/stringify next-tree nil 2)))))))
+           (select-subscription
+             (lambda (sub)
+               (funcall set-selected sub)
+               (let ((spec (or (get sub :ruleSpec) (get sub :rule_spec)
+                               (js-object :kind "any" :branches (js-array (js-object :kind "mentioned_self"))))))
+                 (js-call rule-history :clear spec)
+                 (funcall set-json-draft (JSON/stringify spec nil 2)))
+               (let ((mc (funcall client)))
+                 (when (not (nullish? mc))
+                   (js-call
+                     (js-call (js-call mc :rpc "rules.get" (js-object :targetKey (or (get sub :targetKey) (get sub :id))))
+                              :then (lambda (r)
+                                      (funcall set-mdp-draft (or (get r :markdown) (get r :content) ""))))
+                     :catch (lambda (_e) nil))))))
+           (load-subs
+             (lambda ()
+               (let ((mc (funcall client)))
+                 (when (not (nullish? mc))
+                   (js-call
+                     (js-call (js-call mc :rpc "sub.list" (js-object))
+                              :then (lambda (res)
+                                      (let ((list (if (Array/isArray res) res (or (get res :subscriptions) (get res :items) (js-array)))))
+                                        (when (> (js-length list) 0)
+                                          (funcall set-subs list)
+                                          (funcall select-subscription (aref list 0))))))
+                     :catch (lambda (err)
+                              (funcall set-status-msg (str "加载订阅失败: " (if err (or (get err :message) (str err)) "未知错误"))))))))))
+
+      (on-mount (lambda () (funcall load-subs) nil))
+
+      <div class="flex h-full min-h-0 flex-1 gap-4 p-4 text-v2-text-text-base" data-testid="subscriptions-rules-root">
+        <aside class="w-64 shrink-0 flex flex-col gap-4 border-r border-v2-border-border-muted pr-4 overflow-y-auto">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold">消息订阅</h3>
+            <button
+              type="button"
+              data-testid="sub-create-btn"
+              class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+              onClick={(lambda (_ev)
+                          (let ((fresh (js-object
+                                         :id (str "sub_" (Date/now))
+                                         :name "新建路由订阅"
+                                         :revision 0
+                                         :enabled t
+                                         :targetKey "internal:default"
+                                         :ruleSpec (js-object :kind "any" :branches (js-array (js-object :kind "mentioned_self"))))))
+                            (funcall set-subs (js-call (funcall subs) :concat (js-array fresh)))
+                            (funcall select-subscription fresh)))}
+            >+ 新建</button>
+          </div>
+
+          <div class="flex flex-col gap-1.5" data-testid="sub-list">
+            <For each={(funcall subs)} key={(lambda (it _i) (get it :id))}>
+              {(lambda (item _idx)
+                (let ((active? (lambda () (and (not (nullish? (funcall selected)))
+                                               (= (get (funcall selected) :id) (get (item) :id))))))
+                  <button
+                    type="button"
+                    class="flex flex-col items-start rounded-lg border p-2 text-left text-xs transition-colors"
+                    class:border-v2-border-border-muted={(not (funcall active?))}
+                    class:bg-v2-background-bg-layer-01={(funcall active?)}
+                    class:border-v2-border-border-focus={(funcall active?)}
+                    onClick={(lambda (_ev) (funcall select-subscription (item)))}
+                  >
+                    <span class="font-medium truncate w-full">{(or (get (item) :name) (get (item) :id))}</span>
+                    <span class="text-[11px] text-v2-text-text-faint">{(str "rev " (or (get (item) :revision) 0) " · " (or (get (item) :targetKey) (get (item) :target_key) ""))}</span>
+                  </button>))}
+            </For>
+          </div>
+
+          <div class="border-t border-v2-border-border-muted pt-3 flex flex-col gap-2" data-testid="rule-templates-box">
+            <h4 class="text-xs font-medium text-v2-text-text-faint">规则模板库</h4>
+            <For each={(js-call RULE_TEMPLATES :concat (funcall custom-tpls))} key={(lambda (tpl _i) (get tpl :id))}>
+              {(lambda (tpl _i)
+                <button
+                  type="button"
+                  data-testid={(str "rule-tpl-" (get (tpl) :id))}
+                  class="rounded border border-v2-border-border-muted px-2 py-1.5 text-left text-xs hover:bg-v2-overlay-simple-overlay-hover"
+                  onClick={(lambda (_ev)
+                              (let ((t-obj (tpl)))
+                                (funcall sync-rule-tree (clone-json (get t-obj :ruleSpec)) t)
+                                (funcall set-mdp-draft (or (get t-obj :markdown) ""))
+                                (funcall set-status-msg (str "已套用模板: " (get t-obj :name)))))}
+                >{(get (tpl) :name)}</button>)}
+            </For>
+            <div class="flex gap-1 pt-1">
+              <input
+                type="text"
+                placeholder="存为新模板"
+                data-testid="rule-tpl-save-input"
+                class="hacos-input flex-1 min-w-0"
+                value={(funcall tpl-name)}
+                onInput={(lambda (ev) (funcall set-tpl-name (get (get ev :target) :value)))}
+              />
+              <button
+                type="button"
+                data-testid="rule-tpl-save-btn"
+                class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+                onClick={(lambda (_ev)
+                            (let ((name (js-call (funcall tpl-name) :trim)))
+                              (when (> (js-length name) 0)
+                                (let ((new-tpl (js-object
+                                                 :id (str "custom_" (Date/now))
+                                                 :name name
+                                                 :ruleSpec (clone-json (funcall (get rule-history :current)))
+                                                 :markdown (funcall mdp-draft))))
+                                  (funcall set-custom-tpls (js-call (funcall custom-tpls) :concat (js-array new-tpl)))
+                                  (funcall set-tpl-name "")
+                                  (funcall set-status-msg (str "已保存自定义模板: " name))))))}
+              >存模板</button>
+            </div>
+          </div>
+        </aside>
+
+        <main class="flex-1 min-w-0 flex flex-col gap-3 overflow-y-auto">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-v2-border-border-muted pb-3">
+            <div class="flex items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="rule-tab-tree"
+                class={(if (= (funcall view-tab) "tree") "hacos-btn hacos-btn-primary hacos-btn-xs" "hacos-btn hacos-btn-secondary hacos-btn-xs")}
+                onClick={(lambda (_ev) (funcall set-view-tab "tree"))}
+              >条件树</button>
+              <button
+                type="button"
+                data-testid="rule-tab-json"
+                class={(if (= (funcall view-tab) "json") "hacos-btn hacos-btn-primary hacos-btn-xs" "hacos-btn hacos-btn-secondary hacos-btn-xs")}
+                onClick={(lambda (_ev)
+                            (funcall set-json-draft (JSON/stringify (funcall (get rule-history :current)) nil 2))
+                            (funcall set-view-tab "json"))}
+              >JSON</button>
+              <button
+                type="button"
+                data-testid="rule-tab-mdp"
+                class={(if (= (funcall view-tab) "mdp") "hacos-btn hacos-btn-primary hacos-btn-xs" "hacos-btn hacos-btn-secondary hacos-btn-xs")}
+                onClick={(lambda (_ev) (funcall set-view-tab "mdp"))}
+              >持久规则 (MDP)</button>
+            </div>
+
+            <div class="flex items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="rule-undo-btn"
+                disabled={(not (funcall (get rule-history :canUndo)))}
+                class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+                onClick={(lambda (_ev)
+                            (js-call rule-history :undo)
+                            (funcall set-json-draft (JSON/stringify (funcall (get rule-history :current)) nil 2)))}
+              >撤销</button>
+              <button
+                type="button"
+                data-testid="rule-redo-btn"
+                disabled={(not (funcall (get rule-history :canRedo)))}
+                class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+                onClick={(lambda (_ev)
+                            (js-call rule-history :redo)
+                            (funcall set-json-draft (JSON/stringify (funcall (get rule-history :current)) nil 2)))}
+              >重做</button>
+              <button
+                type="button"
+                data-testid="rule-dryrun-btn"
+                class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+                onClick={(lambda (_ev)
+                            (let ((mc (funcall client)))
+                              (when (not (nullish? mc))
+                                (js-call
+                                  (js-call (js-call mc :rpc "sub.preview"
+                                                    (js-object :ruleSpec (funcall (get rule-history :current))))
+                                           :then (lambda (res)
+                                                   (let ((matches (or (get res :matches) (get res :matchedEvents) (js-array)))
+                                                         (paths (or (get res :matchedPaths) (js-array "0"))))
+                                                     (funcall set-preview-res
+                                                              (js-object
+                                                                :matchedEvents matches
+                                                                :matchedPaths paths
+                                                                :summary (str "干跑命中 " (js-length matches) " 条近期事件（零副作用）"))))))
+                                  :catch (lambda (err)
+                                           (funcall set-status-msg (str "干跑失败: " (or (get err :message) (str err)))))))))}
+              >干跑预览</button>
+              <button
+                type="button"
+                data-testid="rule-save-btn"
+                class="hacos-btn hacos-btn-primary hacos-btn-xs"
+                onClick={(lambda (_ev)
+                            (let ((mc (funcall client))
+                                  (cur-sub (funcall selected)))
+                              (when (and (not (nullish? mc)) (not (nullish? cur-sub)))
+                                (js-call
+                                  (js-call (js-call mc :rpc "sub.upsert"
+                                                    (js-object
+                                                      :id (get cur-sub :id)
+                                                      :name (get cur-sub :name)
+                                                      :expectedRevision (or (get cur-sub :revision) 0)
+                                                      :targetKey (or (get cur-sub :targetKey) (get cur-sub :target_key) "internal:default")
+                                                      :ruleSpec (funcall (get rule-history :current))))
+                                           :then (lambda (saved)
+                                                   (funcall set-selected saved)
+                                                   (funcall set-status-msg (str "保存成功，当前版本 rev " (or (get saved :revision) 1)))
+                                                   (js-call mc :rpc "rules.upsert"
+                                                            (js-object
+                                                              :targetKey (or (get saved :targetKey) (get cur-sub :targetKey) (get cur-sub :id))
+                                                              :expectedRevision (or (get saved :revision) 0)
+                                                              :markdown (funcall mdp-draft)))))
+                                  :catch (lambda (err)
+                                           (funcall set-status-msg (str "保存失败: " (or (get err :message) (str err)))))))))}
+              >保存订阅</button>
+            </div>
+          </div>
+
+          <Show when={(> (js-length (funcall status-msg)) 0)}>
+            <div class="rounded border border-v2-border-border-muted bg-v2-background-bg-layer-01 px-3 py-1.5 text-xs" data-testid="rule-status-banner">
+              {(funcall status-msg)}
+            </div>
+          </Show>
+
+          <Show when={(= (funcall view-tab) "tree")}>
+            <div class="flex flex-col gap-2" data-testid="rule-tree-editor">
+              <div class="text-[11px] text-v2-text-text-faint">
+                {(str "总分支计数: " (count-branches (funcall (get rule-history :current))) " / 64")}
+              </div>
+              <RuleBranchEditor
+                node={(funcall (get rule-history :current))}
+                path={(js-array)}
+                matchedPaths={(get (funcall preview-res) :matchedPaths)}
+                onChangeNode={(lambda (p next-node)
+                                (let ((next-root (update-tree-node (funcall (get rule-history :current)) p (lambda (_old) next-node))))
+                                  (funcall sync-rule-tree next-root t)))}
+                onRemoveNode={(lambda (p)
+                                (let* ((parent-path (js-call p :slice 0 (1- (js-length p))))
+                                       (idx (aref p (1- (js-length p))))
+                                       (next-root (update-tree-node (funcall (get rule-history :current)) parent-path
+                                                                    (lambda (parent)
+                                                                      (let ((cp (clone-json parent)))
+                                                                        (when (Array/isArray (get cp :branches))
+                                                                          (js-call (get cp :branches) :splice idx 1))
+                                                                        cp)))))
+                                  (funcall sync-rule-tree next-root t)))}
+              />
+            </div>
+          </Show>
+
+          <Show when={(= (funcall view-tab) "json")}>
+            <div class="flex flex-col gap-2" data-testid="rule-json-editor">
+              <textarea
+                rows="12"
+                class="hacos-textarea w-full font-mono text-xs"
+                value={(funcall json-draft)}
+                onInput={(lambda (ev) (funcall set-json-draft (get (get ev :target) :value)))}
+              />
+              <button
+                type="button"
+                data-testid="rule-apply-json-btn"
+                class="hacos-btn hacos-btn-secondary hacos-btn-xs self-start"
+                onClick={(lambda (_ev)
+                            (try
+                              (let ((parsed (JSON/parse (funcall json-draft))))
+                                (funcall sync-rule-tree parsed t)
+                                (funcall set-status-msg "已同步 JSON 至条件树"))
+                              (catch err
+                                (funcall set-status-msg (str "JSON 语法错误: " (get err :message))))))}
+              >应用到条件树</button>
+            </div>
+          </Show>
+
+          <Show when={(= (funcall view-tab) "mdp")}>
+            <div class="flex flex-col gap-2" data-testid="rule-mdp-editor">
+              <textarea
+                rows="10"
+                placeholder="# 持久规则 Markdown..."
+                class="hacos-textarea w-full font-mono text-xs"
+                value={(funcall mdp-draft)}
+                onInput={(lambda (ev) (funcall set-mdp-draft (get (get ev :target) :value)))}
+              />
+            </div>
+          </Show>
+
+          <section class="rounded-lg border border-v2-border-border-muted p-3 flex flex-col gap-2 text-xs" data-testid="rule-preview-panel">
+            <div class="flex items-center justify-between">
+              <span class="font-medium">干跑匹配与受控重放（上限 16 条）</span>
+              <span class="text-v2-text-text-accent" data-testid="rule-preview-summary">{(or (get (funcall preview-res) :summary) "")}</span>
+            </div>
+            <For each={(get (funcall preview-res) :matchedEvents)} key={(lambda (evt i) (or (get evt :id) (str i)))}>
+              {(lambda (evt _i)
+                <div class="rounded bg-v2-background-bg-layer-01 border border-v2-border-border-muted px-2.5 py-1.5 flex items-center justify-between">
+                  <span>{(or (get (evt) :text) (get (evt) :preview) (get (evt) :eventId) "")}</span>
+                  <span class="text-[11px] text-v2-text-text-faint">{(or (get (evt) :eventId) (get (evt) :id) "")}</span>
+                </div>)}
+            </For>
+            <div class="flex gap-2 pt-1">
+              <input
+                type="text"
+                placeholder="输入待重放事件 ID（逗号分隔，最多 16 条）"
+                data-testid="rule-replay-input"
+                class="hacos-input flex-1"
+                value={(funcall replay-ids)}
+                onInput={(lambda (ev) (funcall set-replay-ids (get (get ev :target) :value)))}
+              />
+              <button
+                type="button"
+                data-testid="rule-replay-btn"
+                class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+                onClick={(lambda (_ev)
+                            (let* ((raw (funcall replay-ids))
+                                   (parts (js-call (js-call raw :split ",") :map (lambda (s) (js-call s :trim))))
+                                   (ids (js-call parts :filter (lambda (s) (> (js-length s) 0))))
+                                   (mc (funcall client))
+                                   (cur-sub (funcall selected)))
+                              (if (> (js-length ids) 16)
+                                (funcall set-status-msg "单次重放最多允许 16 条事件")
+                                (when (and (> (js-length ids) 0) (not (nullish? mc)))
+                                  (js-call
+                                    (js-call (js-call mc :rpc "replay"
+                                                      (js-object
+                                                        :targetKey (if (nullish? cur-sub) "internal:default" (or (get cur-sub :targetKey) (get cur-sub :id)))
+                                                        :eventIds ids))
+                                             :then (lambda (_r) (funcall set-status-msg (str "已提交重放 " (js-length ids) " 条事件"))))
+                                    :catch (lambda (e) (funcall set-status-msg (str "重放失败: " (or (get e :message) (str e))))))))))}
+              >重放执行</button>
+            </div>
+          </section>
+        </main>
+      </div>))
+
+  (export count-branches RULE_TEMPLATES SubscriptionsRulesCenter))

@@ -1,0 +1,145 @@
+(module hacos.kit.primitives
+  (import "elide/dom" Show For)
+  (import "elide/overlay" Dialog Drawer Popover Tooltip Menu Select Tabs ToastHost create-toast-store)
+  (import "./icons.elx" Icon)
+
+  (defun call0 (fn)
+    (when (= (value-type fn) "function")
+      (funcall fn)))
+
+  (defun call1 (fn a)
+    (when (= (value-type fn) "function")
+      (funcall fn a)))
+
+  (defun read-bool (val)
+    (if (= (value-type val) "function")
+      (not (not (funcall val)))
+      (not (not val))))
+
+  (defun Button (props)
+    (let ((variant (lambda () (or (get props :variant) "secondary")))
+          (size (lambda () (or (get props :size) "md"))))
+      <button
+        type={(or (get props :type) "button")}
+        data-component="button"
+        data-variant={(funcall variant)}
+        data-size={(funcall size)}
+        disabled={(read-bool (get props :disabled))}
+        title={(get props :title)}
+        aria-label={(get props :ariaLabel)}
+        class={(str "hacos-btn hacos-btn-" (funcall variant) " hacos-btn-" (funcall size) " " (or (get props :class) ""))}
+        onClick={(lambda (ev) (call1 (get props :onClick) ev))}
+      >
+        {(get props :children)}
+      </button>))
+
+  (defun IconButton (props)
+    <button
+      type={(or (get props :type) "button")}
+      data-component="icon-button"
+      title={(get props :label)}
+      aria-label={(or (get props :label) "button")}
+      disabled={(read-bool (get props :disabled))}
+      class={(str "hacos-icon-btn " (or (get props :class) ""))}
+      onClick={(lambda (ev) (call1 (get props :onClick) ev))}
+    >
+      <Show when={(get props :icon)}>
+        <Icon name={(get props :icon)} size={(or (get props :iconSize) 15)} />
+      </Show>
+      {(get props :children)}
+    </button>)
+
+  (defun Input (props)
+    <input
+      data-component="input"
+      type={(or (get props :type) "text")}
+      value={(or (get props :value) "")}
+      placeholder={(or (get props :placeholder) "")}
+      disabled={(read-bool (get props :disabled))}
+      aria-label={(get props :ariaLabel)}
+      class={(str "hacos-input " (or (get props :class) ""))}
+      onInput={(lambda (ev)
+                  (call1 (get props :onInput) (get (get ev :target) :value))
+                  (call1 (get props :onChange) (get (get ev :target) :value)))}
+      onKeyDown={(lambda (ev) (call1 (get props :onKeyDown) ev))}
+    />)
+
+  (defun Textarea (props)
+    <textarea
+      data-component="textarea"
+      rows={(or (get props :rows) 3)}
+      value={(or (get props :value) "")}
+      placeholder={(or (get props :placeholder) "")}
+      disabled={(read-bool (get props :disabled))}
+      aria-label={(get props :ariaLabel)}
+      class={(str "hacos-textarea " (or (get props :class) ""))}
+      onInput={(lambda (ev)
+                  (call1 (get props :onInput) (get (get ev :target) :value))
+                  (call1 (get props :onChange) (get (get ev :target) :value)))}
+      onKeyDown={(lambda (ev) (call1 (get props :onKeyDown) ev))}
+    />)
+
+  (defun Checkbox (props)
+    <label data-component="checkbox" class={(str "hacos-check-label " (or (get props :class) ""))}>
+      <input
+        type="checkbox"
+        checked={(read-bool (get props :checked))}
+        disabled={(read-bool (get props :disabled))}
+        onChange={(lambda (ev) (call1 (get props :onChange) (not (not (get (get ev :target) :checked)))))}
+      />
+      <Show when={(get props :label)}>
+        <span>{(get props :label)}</span>
+      </Show>
+    </label>)
+
+  (defun Switch (props)
+    <button
+      type="button"
+      role="switch"
+      data-component="switch"
+      aria-checked={(if (read-bool (get props :checked)) "true" "false")}
+      data-checked={(if (read-bool (get props :checked)) "true" "false")}
+      disabled={(read-bool (get props :disabled))}
+      class={(str "hacos-switch " (or (get props :class) ""))}
+      onClick={(lambda (_ev) (call1 (get props :onChange) (not (read-bool (get props :checked)))))}
+    >
+      <span class="hacos-switch-thumb" />
+      <Show when={(get props :label)}>
+        <span class="hacos-switch-text">{(get props :label)}</span>
+      </Show>
+    </button>)
+
+  (defun Badge (props)
+    <span
+      data-component="badge"
+      data-variant={(or (get props :variant) "default")}
+      class={(str "hacos-badge hacos-badge-" (or (get props :variant) "default") " " (or (get props :class) ""))}
+    >
+      {(get props :children)}
+    </span>)
+
+  (defun Card (props)
+    <div
+      data-component="card"
+      class={(str "hacos-card " (or (get props :class) ""))}
+    >
+      {(get props :children)}
+    </div>)
+
+  (defun EmptyState (props)
+    <div data-component="empty-state" class={(str "hacos-empty-state " (or (get props :class) ""))}>
+      <Show when={(get props :icon)}>
+        <Icon name={(get props :icon)} size={28} />
+      </Show>
+      <div class="hacos-empty-title">{(or (get props :title) "")}</div>
+      <Show when={(get props :description)}>
+        <div class="hacos-empty-desc">{(get props :description)}</div>
+      </Show>
+      <Show when={(get props :action)}>
+        <div class="hacos-empty-action">{(get props :action)}</div>
+      </Show>
+    </div>)
+
+  (export
+    Button IconButton Input Textarea Checkbox Switch Badge Card EmptyState
+    Dialog Drawer Popover Tooltip Menu Select Tabs ToastHost create-toast-store))

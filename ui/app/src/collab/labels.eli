@@ -1,0 +1,40 @@
+(module hacos.app.collab.labels
+  ;; Shared collaborative status & kind formatters compiled cleanly via Eliscript.
+
+  (defconst KIND_LABELS
+    (js-object
+      :presence "在线状态"
+      :request "协作请求"
+      :broadcast "任务广播"
+      :process_share "公开过程"
+      :handoff "任务交接"
+      :ack "协作确认"))
+
+  (defconst STATE_LABELS
+    (js-object
+      :idle "空闲"
+      :working "工作中"
+      :waiting_input "等待确认"
+      :waiting_task "等待任务"
+      :handed_off "已交接"
+      :offline "离线"
+      :open "待认领"
+      :claimed "已认领"
+      :done "已完成"
+      :accepted "已接收"
+      :cancelled "已取消"
+      :pending "待处理"
+      :expired "已过期"))
+
+  (defun format-collab-kind-label (kind)
+    (if (and (not (nullish? kind)) (Object/hasOwn KIND_LABELS kind))
+      (aref KIND_LABELS kind)
+      (if (nullish? kind) "" kind)))
+
+  (defun format-collab-state-label (state)
+    (if (and (not (nullish? state)) (Object/hasOwn STATE_LABELS state))
+      (aref STATE_LABELS state)
+      (if (nullish? state) "" state)))
+
+  (export
+    format-collab-kind-label format-collab-state-label))

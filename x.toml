@@ -1,0 +1,139 @@
+# Hacos workspace task definitions (pinned via `cargo-x` in `tools/hacos-x`).
+
+[dev]
+cmd = ["cargo", "run", "--offline", "--locked", "-p", "hacos-desktop", "--", "{{args}}"]
+desc = "Run native desktop shell in development mode"
+cwd = "."
+
+[fetch]
+cmd = ["cargo", "fetch", "--locked", "{{args}}"]
+desc = "Prefetch locked Rust workspace dependencies for offline builds"
+cwd = "."
+
+[build-desktop]
+cmd = ["cargo", "build", "--offline", "--locked", "--release", "-p", "hacos-desktop", "{{args}}"]
+desc = "Build release native desktop binary"
+cwd = "."
+
+[clippy]
+cmd = ["cargo", "clippy", "--offline", "--locked", "--workspace", "--all-targets", "--features", "sandbox-exec/wasm", "{{args}}", "--", "-D", "warnings"]
+desc = "Lint the full Rust workspace with warnings denied"
+cwd = "."
+
+[test-rust]
+cmd = ["cargo", "test", "--offline", "--locked", "--workspace", "--features", "sandbox-exec/wasm", "{{args}}"]
+desc = "Run all Rust workspace unit and integration tests"
+cwd = "."
+
+[check-prepush]
+cmd = ["cargo", "run", "--offline", "--locked", "-p", "hacos-dev", "--", "check-prepush", "{{args}}"]
+desc = "Run pre-push integrity, lint, asset, codegen, and UI static checks"
+cwd = "."
+
+[check-prepush-strict]
+cmd = ["cargo", "run", "--offline", "--locked", "-p", "hacos-dev", "--", "check-prepush", "{{args}}"]
+desc = "Run pre-push gate with HACOS_REQUIRE_UI=1 enforced"
+env = { HACOS_REQUIRE_UI = "1" }
+cwd = "."
+
+[check]
+cmd = ["cargo", "run", "--offline", "--locked", "-p", "hacos-dev", "--", "check-prepush", "{{args}}"]
+desc = "Alias for pre-push verification suite"
+cwd = "."
+
+[brand-assets]
+cmd = ["cargo", "run", "--offline", "--locked", "-p", "hacos-dev", "--", "brand-assets", "{{args}}"]
+desc = "Generate three-channel SVG/PNG/ICO/ICNS brand assets and brand.eli"
+cwd = "."
+
+[brand-assets-check]
+cmd = ["cargo", "run", "--offline", "--locked", "-p", "hacos-dev", "--", "brand-assets", "--check"]
+desc = "Verify three-channel brand assets are in sync"
+cwd = "."
+
+[codegen]
+cmd = ["cargo", "run", "--offline", "--locked", "-p", "hacos-dev", "--", "codegen", "{{args}}"]
+desc = "Regenerate Rust DTOs, OpenAPI JSON, and Eliscript client bindings"
+cwd = "."
+
+[codegen-check]
+cmd = ["cargo", "run", "--offline", "--locked", "-p", "hacos-dev", "--", "codegen", "--check"]
+desc = "Verify generated schemas and bindings have zero drift"
+cwd = "."
+
+[extract-locales]
+cmd = ["cargo", "run", "--offline", "--locked", "-p", "hacos-dev", "--", "extract-locales", "{{args}}"]
+desc = "Sync ui/locales/*.json and regenerate ui/locales/index.eli"
+cwd = "."
+
+[package]
+cmd = ["cargo", "run", "--offline", "--locked", "-p", "hacos-dev", "--", "package", "--release", "{{args}}"]
+desc = "Build and stage branded release binaries"
+cwd = "."
+
+[pack]
+cmd = ["cargo", "run", "--offline", "--locked", "-p", "hacos-dev", "--", "package", "--release", "{{args}}"]
+desc = "Stage branded release binaries (alias for package)"
+cwd = "."
+
+[ui-install]
+cmd = ["bun", "install", "{{args}}"]
+desc = "Online cold-cache install for Bun workspace UI packages (no committed bun.lock)"
+cwd = "."
+
+[elide-build]
+cmd = ["bun", "ui/run.mjs", "ui/build/elide-build.eli", "{{args}}"]
+desc = "Compile Eliscript elide framework packages"
+cwd = "."
+
+[lint-ui]
+cmd = ["bun", "ui/run.mjs", "ui/build/build.eli", "{{args}}"]
+desc = "Compile-check Eliscript UI sources with zero diagnostics"
+cwd = "."
+
+[lint-vscode]
+cmd = ["bun", "ui/run.mjs", "ui/build/vscode.eli", "--check", "{{args}}"]
+desc = "Check VS Code extension Eliscript build output"
+cwd = "."
+
+[lint]
+seq = ["lint-ui", "lint-vscode"]
+desc = "Run all Eliscript UI and VS Code extension lint checks"
+
+[test-ui]
+cmd = ["bun", "ui/run.mjs", "ui/build/test-runner.eli", "ui/build/tests", "ui/elide/tests", "ui/theme/tests", "ui/bridge/tests", "ui/kit/tests", "ui/reader/tests", "ui/app/tests", "mobile/tests", "sdks/vscode/tests", "{{args}}"]
+desc = "Run all Eliscript UI, mobile, and VS Code extension test suites"
+cwd = "."
+
+[build-ui]
+cmd = ["bun", "run", "--cwd", "ui", "build", "{{args}}"]
+desc = "Build the Hacos web application bundle"
+cwd = "."
+
+[build-mobile]
+cmd = ["bun", "run", "--cwd", "ui", "build:mobile", "{{args}}"]
+desc = "Build the Hacos Capacitor mobile web bundle"
+cwd = "."
+
+[build-vscode]
+cmd = ["bun", "ui/run.mjs", "ui/build/vscode.eli", "--package", "{{args}}"]
+desc = "Bundle, smoke-activate, and package the standalone VS Code extension (.vsix)"
+cwd = "."
+
+[dev-web]
+cmd = ["bun", "--cwd", "ui", "run", "build", "{{args}}"]
+desc = "Build UI bundle for local daemon serving"
+cwd = "."
+
+[test]
+seq = ["test-rust", "test-ui"]
+desc = "Run both Rust workspace tests and Eliscript UI tests"
+
+[ci]
+seq = ["clippy", "test-rust", "elide-build", "lint", "test-ui", "build-ui", "build-mobile", "build-vscode", "check-prepush-strict"]
+desc = "Run the full CI verification pipeline after warm dependency setup (`cargo fetch --locked` + `cargo x --no-auto ui-install`)"
+
+[alias]
+t = "test"
+c = "check"
+l = "lint"

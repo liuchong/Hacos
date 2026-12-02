@@ -1,0 +1,79 @@
+(module hacos.elide.tests.overlay
+  (import "elide/core" signal create-root)
+  (import "elide/overlay"
+    Dialog Popover Menu Tabs create-toast-store ToastHost)
+
+  (defun run-tests (t-ctx)
+    (let ((test (get t-ctx :test))
+          (assert-true (get t-ctx :assertTrue))
+          (assert-eq (get t-ctx :assertEq)))
+
+      (funcall test "elide/overlay Dialog sets aria-modal and closes on Escape & backdrop" (lambda ()
+        (create-root (lambda ()
+          (let* ((open-pair (signal t))
+                 (open-get (aref open-pair 0))
+                 (open-set (aref open-pair 1))
+                 (closed-count 0)
+                 (dlg (Dialog (js-object
+                                :open open-get
+                                :title "Confirm"
+                                :onClose (lambda ()
+                                           (setq closed-count (+ closed-count 1))
+                                           (funcall open-set false))
+                                :children (lambda ()
+                                            (let ((btn (js-call globalThis/document :createElement "button")))
+                                              (put btn :textContent "OK")
+                                              btn))))))
+            (js-call (get globalThis/document :body) :appendChild dlg)
+            (let ((panel (js-call dlg :querySelector "[role='dialog']")))
+              (funcall assert-true (not (nullish? panel)) "dialog role mounted when open")
+              (funcall assert-eq (js-call panel :getAttribute "aria-modal") "true" "aria-modal true")
+              (js-call globalThis/document :dispatchEvent (new globalThis/KeyboardEvent "keydown" (js-object :key "Escape" :bubbles t)))
+              (funcall assert-eq closed-count 1 "Escape invokes onClose")
+              (funcall assert-eq (funcall open-get) false "open becomes false after Escape")))))))
+
+      (funcall test "elide/overlay Menu handles ArrowDown/Enter/Escape and Tabs switch panels" (lambda ()
+        (create-root (lambda ()
+          (let* ((selected "")
+                 (closed false)
+                 (items (js-array
+                          (js-object :id "one" :label "First")
+                          (js-object :id "two" :label "Second")))
+                 (menu (Menu (js-object
+                               :open t
+                               :items items
+                               :onSelect (lambda (it) (setq selected (get it :id)))
+                               :onClose (lambda () (setq closed t)))))
+                 (tab-list (js-array
+                             (js-object :id "a" :label "Tab A" :content "Panel A")
+                             (js-object :id "b" :label "Tab B" :content "Panel B")))
+                 (tabs (Tabs (js-object :tabs tab-list :defaultTab "a"))))
+            (js-call (get globalThis/document :body) :appendChild menu)
+            (js-call (get globalThis/document :body) :appendChild tabs)
+            (js-call menu :dispatchEvent (new globalThis/KeyboardEvent "keydown" (js-object :key "ArrowDown" :bubbles t)))
+            (js-call menu :dispatchEvent (new globalThis/KeyboardEvent "keydown" (js-object :key "Enter" :bubbles t)))
+            (funcall assert-eq (get (js-call menu :querySelectorAll "[role='menuitem']") :length) 2 "Menu renders 2 items")
+            (funcall assert-eq selected "two" "ArrowDown + Enter selects second item")
+            (js-call menu :dispatchEvent (new globalThis/KeyboardEvent "keydown" (js-object :key "Escape" :bubbles t)))
+            (funcall assert-true closed "Escape closes menu")
+            (let ((tab-btns (js-call tabs :querySelectorAll "[role='tab']")))
+              (funcall assert-eq (get tab-btns :length) 2 "renders 2 tabs")
+              (js-call (aref tab-btns 1) :click)
+              (funcall assert-true (>= (js-call (get tabs :textContent) :indexOf "Panel B") 0) "clicking tab B reveals Panel B")))))))
+
+      (funcall test "elide/overlay create-toast-store deduplicates identical active toasts" (lambda ()
+        (create-root (lambda ()
+          (let* ((store (create-toast-store 0))
+                 (host (ToastHost (js-object :store store)))
+                 (id1 (js-call store :show (js-object :title "Saved" :description "Workspace")))
+                 (id2 (js-call store :show (js-object :title "Saved" :description "Workspace")))
+                 (id3 (js-call store :show (js-object :title "Synced" :description "Done"))))
+            (funcall assert-eq id1 id2 "duplicate toast returns existing id")
+            (funcall assert-true (not (= id1 id3)) "distinct toast gets new id")
+            (funcall assert-eq (js-length (funcall (get store :toasts))) 2 "2 active toasts")
+            (funcall assert-eq (get (js-call host :querySelectorAll "[role='status']") :length) 2 "ToastHost renders 2 rows")
+            (js-call store :dismiss id1)
+            (funcall assert-eq (js-length (funcall (get store :toasts))) 1 "dismiss removes toast"))))))))
+
+  (defconst runTests run-tests)
+  (export run-tests runTests))

@@ -1,0 +1,102 @@
+(module hacos.app.rooms.list
+  (import "elide/dom" Show For)
+
+  (defun call-opt1 (fn arg)
+    (when (= (value-type fn) "function")
+      (funcall fn arg)))
+
+  (defun RoomListElx (props)
+    (let* ((pending-invites (lambda () (or (get props :pendingInvites) (js-array))))
+           (rooms-list (lambda () (or (get props :rooms) (js-array))))
+           (active-room-id (lambda () (get props :activeRoomId))))
+      <div class="flex min-h-0 flex-1 flex-col">
+        <Show when={(> (js-length (funcall pending-invites)) 0)}>
+          <div class="shrink-0 border-b border-v2-border-border-muted bg-v2-background-bg-layer-01/60 p-2.5">
+            <div class="mb-1.5 text-[11px] font-medium text-v2-text-text-base">
+              {(str "待处理邀请 (" (js-length (funcall pending-invites)) ")")}
+            </div>
+            <div class="space-y-1.5">
+              <For each={(funcall pending-invites)} key={(lambda (inv _i) (get inv :invite_token))}>
+                {(lambda (inv _i)
+                  <div class="rounded-xl border border-v2-background-bg-accent/30 bg-v2-background-bg-base p-2 text-[11px]">
+                    <div class="truncate font-medium text-v2-text-text-base">
+                      {(or (get (inv) :room_title) "共享协作")}
+                    </div>
+                    <div class="truncate text-[10px] text-v2-text-text-faint">
+                      {(str "邀请人：" (or (get (inv) :inviter_name) ""))}
+                    </div>
+                    <div class="mt-1.5 flex justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={(lambda (_ev) (call-opt1 (get props :onDeclineInvite) (get (inv) :invite_token)))}
+                        class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+                      >
+                        忽略
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(lambda (_ev) (call-opt1 (get props :onOpenAcceptInvite) (inv)))}
+                        class="hacos-btn hacos-btn-primary hacos-btn-xs"
+                      >
+                        配置加入
+                      </button>
+                    </div>
+                  </div>)}
+              </For>
+            </div>
+          </div>
+        </Show>
+
+        <div class="min-h-0 flex-1 overflow-y-auto py-1.5">
+          <Show when={(= (js-length (funcall rooms-list)) 0)}>
+            <div class="px-3 py-8 text-center text-[12px] text-v2-text-text-faint">
+              暂无加入的共享协作空间，点击右上角新建或在聊天中发起。
+            </div>
+          </Show>
+          <Show when={(> (js-length (funcall rooms-list)) 0)}>
+            <div class="space-y-0.5">
+              <For each={(funcall rooms-list)} key={(lambda (rm _i) (get rm :room_id))}>
+                {(lambda (rm _i)
+                  <button
+                    type="button"
+                    data-testid={(str "room-list-item-" (get (rm) :room_id))}
+                    onClick={(lambda (_ev) (call-opt1 (get props :onSelectRoom) (get (rm) :room_id)))}
+                    class={(if (= (funcall active-room-id) (get (rm) :room_id))
+                              "hacos-tree-row hacos-tree-row-selected w-full"
+                              "hacos-tree-row w-full")}
+                  >
+                    <div class="flex items-center justify-between gap-2 w-full">
+                      <span class="truncate text-[13px] font-medium text-v2-text-text-base">
+                        {(or (get (rm) :title) "")}
+                      </span>
+                      <Show when={(and (get (rm) :active_turn_id) (> (js-length (str (get (rm) :active_turn_id))) 0))}>
+                        <span class="hacos-badge hacos-badge-accent">运行中</span>
+                      </Show>
+                    </div>
+                    <div class="mt-0.5 flex items-center justify-between gap-2 text-[11px] opacity-75">
+                      <span>{(str (or (get (rm) :member_count) 0) " 位成员")}</span>
+                      <Show when={(get (rm) :bound_im)}>
+                        <span>{"关联飞书"}</span>
+                      </Show>
+                    </div>
+                    <Show when={(> (js-length (or (get (rm) :projects) (js-array))) 0)}>
+                      <div class="mt-1 flex flex-wrap gap-1">
+                        <For
+                          each={(js-call (or (get (rm) :projects) (js-array)) :slice 0 3)}
+                          key={(lambda (proj _i) (get proj :project_key))}
+                        >
+                          {(lambda (proj _i)
+                            <span class="hacos-badge font-mono">
+                              {(get (proj) :project_key)}
+                            </span>)}
+                        </For>
+                      </div>
+                    </Show>
+                  </button>)}
+              </For>
+            </div>
+          </Show>
+        </div>
+      </div>))
+
+  (export RoomListElx))

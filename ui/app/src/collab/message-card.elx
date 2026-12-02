@@ -1,0 +1,135 @@
+(module hacos.app.collab.message_card
+  (import "elide/core" signal)
+  (import "elide/dom" Show)
+  (import "./labels.eli" format_collab_kind_label format_collab_state_label)
+
+  (defun invoke-fn0 (fn)
+    (when (= (value-type fn) "function")
+      (funcall fn)))
+
+  (defun invoke-fn1 (fn arg)
+    (when (= (value-type fn) "function")
+      (funcall fn arg)))
+
+  (defun invoke-async-action (action-fn success-msg set-msg set-err)
+    (when (= (value-type action-fn) "function")
+      (funcall set-err nil)
+      (js-call
+        (js-call (Promise/resolve (funcall action-fn))
+                 :then (lambda (_res) (funcall set-msg success-msg)))
+        :catch (lambda (err)
+                 (funcall set-err
+                          (if (and (not (nullish? err)) (get err :message))
+                            (get err :message)
+                            (str err)))))))
+
+  (defun CollabMessageCardElx (props)
+    (let* ((msg-pair (signal nil))
+           (action-msg (aref msg-pair 0))
+           (set-action-msg (aref msg-pair 1))
+           (err-pair (signal nil))
+           (action-err (aref err-pair 0))
+           (set-action-err (aref err-pair 1))
+           (env (lambda () (or (get props :envelope) (js-object))))
+           (ref-id (lambda () (or (get (funcall env) :ref) "")))
+           (kind (lambda () (or (get (funcall env) :kind) "")))
+           (actor (lambda () (or (get (funcall env) :actor) "")))
+           (title (lambda () (or (get (funcall env) :title) "")))
+           (url (lambda () (or (get (funcall env) :url) "")))
+           (prose (lambda () (or (get props :prose) "")))
+           (live-state (lambda () (or (get props :liveState) (get (funcall env) :state) "")))
+           (can-act (lambda () (and (not (get props :compact)) (not (not (get props :available)))))))
+      <div data-testid={(str "collab-im-card-" (funcall ref-id))} class="space-y-2">
+        <Show when={(> (js-length (funcall prose)) 0)}>
+          <div class="whitespace-pre-wrap text-[13px] leading-relaxed text-v2-text-text-base [overflow-wrap:anywhere]">
+            {(funcall prose)}
+          </div>
+        </Show>
+
+        <div class="min-w-[230px] max-w-[380px] space-y-2 rounded-xl border border-v2-border-border-muted bg-v2-background-bg-base/90 px-3 py-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="rounded-md bg-v2-background-bg-accent/12 px-1.5 py-0.5 text-[10px] font-medium text-v2-text-text-accent">
+              {(format_collab_kind_label (funcall kind))}
+            </span>
+            <span class="rounded-md border border-v2-border-border-muted bg-v2-background-bg-layer-01 px-1.5 py-0.5 text-[10px] text-v2-text-text-muted">
+              {(format_collab_state_label (funcall live-state))}
+            </span>
+          </div>
+
+          <Show when={(> (js-length (funcall title)) 0)}>
+            <div class="text-[12.5px] font-semibold text-v2-text-text-base">{(funcall title)}</div>
+          </Show>
+
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10.5px] text-v2-text-text-faint">
+            <span>{(str "发起方: " (funcall actor))}</span>
+            <span class="font-mono">{(funcall ref-id)}</span>
+          </div>
+
+          <Show when={(funcall can-act)}>
+            <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <Show when={(and (= (funcall kind) "broadcast") (= (funcall live-state) "open"))}>
+                <button
+                  type="button"
+                  data-testid={(str "collab-card-claim-" (funcall ref-id))}
+                  onClick={(lambda (_ev) (invoke-async-action (get props :onClaim) "已认领" set-action-msg set-action-err))}
+                  class="rounded-lg bg-v2-background-bg-accent px-2.5 py-1 text-[11px] font-medium text-v2-text-text-on-accent hover:opacity-90"
+                >
+                  认领任务
+                </button>
+              </Show>
+
+              <Show when={(and (= (funcall kind) "handoff") (= (funcall live-state) "open"))}>
+                <button
+                  type="button"
+                  data-testid={(str "collab-card-accept-" (funcall ref-id))}
+                  onClick={(lambda (_ev) (invoke-async-action (get props :onAccept) "已接收交接" set-action-msg set-action-err))}
+                  class="rounded-lg bg-v2-background-bg-accent px-2.5 py-1 text-[11px] font-medium text-v2-text-text-on-accent hover:opacity-90"
+                >
+                  接收交接
+                </button>
+              </Show>
+
+              <Show when={(= (funcall kind) "process_share")}>
+                <button
+                  type="button"
+                  data-testid={(str "collab-card-process-" (funcall ref-id))}
+                  onClick={(lambda (_ev) (invoke-fn0 (get props :onOpenProcess)))}
+                  class="rounded-lg border border-v2-border-border-muted bg-v2-background-bg-layer-01 px-2.5 py-1 text-[11px] font-medium text-v2-text-text-base hover:bg-v2-overlay-simple-overlay-hover"
+                >
+                  查看过程
+                </button>
+              </Show>
+
+              <Show when={(= (funcall kind) "request")}>
+                <button
+                  type="button"
+                  data-testid={(str "collab-card-ack-" (funcall ref-id))}
+                  onClick={(lambda (_ev) (invoke-async-action (get props :onAck) "已确认" set-action-msg set-action-err))}
+                  class="rounded-lg border border-v2-border-border-muted bg-v2-background-bg-layer-01 px-2.5 py-1 text-[11px] font-medium text-v2-text-text-base hover:bg-v2-overlay-simple-overlay-hover"
+                >
+                  确认已知
+                </button>
+              </Show>
+
+              <Show when={(> (js-length (funcall url)) 0)}>
+                <button
+                  type="button"
+                  onClick={(lambda (_ev) (invoke-fn1 (get props :onOpenUrl) (funcall url)))}
+                  class="rounded-lg border border-v2-border-border-muted px-2 py-1 text-[10.5px] text-v2-text-text-muted hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base"
+                >
+                  打开详情
+                </button>
+              </Show>
+            </div>
+          </Show>
+
+          <Show when={(not (nullish? (funcall action-msg)))}>
+            <div class="text-[11px] text-v2-text-text-accent">{(funcall action-msg)}</div>
+          </Show>
+          <Show when={(not (nullish? (funcall action-err)))}>
+            <div class="text-[11px] text-v2-state-fg-danger">{(funcall action-err)}</div>
+          </Show>
+        </div>
+      </div>))
+
+  (export CollabMessageCardElx))

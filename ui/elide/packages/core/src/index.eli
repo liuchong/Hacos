@@ -1,0 +1,564 @@
+(module elx.core
+  (import "eliscript/state" atom deref reset! swap! add-watch remove-watch)
+  (import "eliscript/async" AsyncScope scope-cancel! scope-signal)
+  (import "eliscript/transient" transient persistent!)
+
+  ;; Lazy push-pull topological node states
+  (defconst STATE_CLEAN 0)
+  (defconst STATE_CHECK 1)
+  (defconst STATE_DIRTY 2)
+
+  ;; Computation node kinds
+  (defconst KIND_COMPUTED 1)
+  (defconst KIND_EFFECT 2)
+
+  (defvar active-observer nil)
+  (defvar active-owner nil)
+  (defvar batch-depth 0)
+  (defvar pending-effects (js-array))
+  (defvar flushing-effects false)
+  (defvar context-seq 0)
+  (defvar watch-seq 0)
+
+  (defun identical? (left right)
+    (Object/is left right))
+
+  (defconst isIdentical identical?)
+
+  (defun values-equal? (equals-opt prev next)
+    (if (eq equals-opt false)
+      false
+      (if (Object/is prev next)
+        t
+        (if (= (value-type equals-opt) "function")
+          (not (not (funcall equals-opt prev next)))
+          false))))
+
+  ;; ============================================================================
+  ;; Owners, Cleanups, Error Boundaries & AsyncScope Cancellation
+  ;; ============================================================================
+
+  (defun make-owner (parent)
+    (js-object
+      :parent parent
+      :children (new globalThis/Set)
+      :cleanups (js-array)
+      :contexts nil
+      :errorHandler nil
+      :asyncScope nil
+      :disposed false))
+
+  (defun register-child-owner (parent child)
+    (when (and (not (nil? parent)) (not (get parent :disposed)))
+      (js-call (get parent :children) :add child)))
+
+  (defun unregister-child-owner (parent child)
+    (when (not (nil? parent))
+      (js-call (get parent :children) :delete child)))
+
+  (defun run-cleanups (owner)
+    (let ((cleanups (get owner :cleanups))
+          (idx 0))
+      (when (and cleanups (> (js-length cleanups) 0))
+        (setq idx (1- (js-length cleanups)))
+        (while (>= idx 0)
+          (let ((fn (aref cleanups idx)))
+            (try
+              (funcall fn)
+              (catch _err nil)))
+          (setq idx (1- idx)))
+        (put owner :cleanups (js-array)))))
+
+  (defun dispose-owner (owner)
+    (when (and (not (nil? owner)) (not (get owner :disposed)))
+      (put owner :disposed t)
+      (unregister-child-owner (get owner :parent) owner)
+      (let* ((children-set (get owner :children))
+             (children (Array/from children-set))
+             (idx (1- (js-length children))))
+        (js-call children-set :clear)
+        (while (>= idx 0)
+          (dispose-owner (aref children idx))
+          (setq idx (1- idx))))
+      (run-cleanups owner)
+      (let ((scope (get owner :asyncScope)))
+        (when (not (nil? scope))
+          (scope-cancel! scope "Disposed")))))
+
+  (defun ensure-owner-async-scope (owner)
+    (if (nil? owner)
+      nil
+      (let ((existing (get owner :asyncScope)))
+        (if (not (nil? existing))
+          existing
+          (let ((scope (new AsyncScope)))
+            (put owner :asyncScope scope)
+            (when (get owner :disposed)
+              (scope-cancel! scope "Disposed"))
+            scope)))))
+
+  (defun get-abort-signal ()
+    (let ((cur active-owner)
+          (scope nil))
+      (while (and (not (nil? cur)) (nil? scope))
+        (let ((existing (get cur :asyncScope)))
+          (if (not (nil? existing))
+            (setq scope existing)
+            (setq cur (get cur :parent)))))
+      (when (and (nil? scope) (not (nil? active-owner)))
+        (setq scope (ensure-owner-async-scope active-owner)))
+      (if (nil? scope)
+        nil
+        (scope-signal scope))))
+
+  (defun get-async-scope ()
+    (if (nil? active-owner)
+      nil
+      (ensure-owner-async-scope active-owner)))
+
+  (defun get-owner ()
+    active-owner)
+
+  (defun run-with-owner (owner fn)
+    (let ((prev-owner active-owner))
+      (setq active-owner owner)
+      (try
+        (funcall fn)
+        (finally
+          (setq active-owner prev-owner)))))
+
+  (defun on-cleanup (fn)
+    (when (and (not (nil? active-owner)) (= (value-type fn) "function"))
+      (if (get active-owner :disposed)
+        (funcall fn)
+        (js-call (get active-owner :cleanups) :push fn)))
+    fn)
+
+  (defun register-error-handler (handler)
+    (when (and (not (nil? active-owner)) (= (value-type handler) "function"))
+      (put active-owner :errorHandler handler)))
+
+  (defun dispatch-owner-error (owner err)
+    (let ((cur owner)
+          (handled false))
+      (while (and (not (nil? cur)) (not handled))
+        (let ((handler (get cur :errorHandler)))
+          (if (= (value-type handler) "function")
+            (progn
+              (setq handled t)
+              (funcall handler err))
+            (setq cur (get cur :parent)))))
+      (unless handled
+        (throw err))))
+
+  (defun create-root (fn &optional parent-override)
+    (let* ((parent (if (undefined? parent-override) active-owner parent-override))
+           (root (make-owner parent))
+           (dispose (lambda () (dispose-owner root)))
+           (prev-owner active-owner)
+           (prev-observer active-observer))
+      (register-child-owner parent root)
+      ;; Run root synchronously with untracked observer context
+      (setq active-owner root
+            active-observer nil)
+      (try
+        (funcall fn dispose)
+        (finally
+          (setq active-owner prev-owner
+                active-observer prev-observer)))))
+
+  ;; ============================================================================
+  ;; Hierarchical Context DI (create-context / provide / inject)
+  ;; ============================================================================
+
+  (defun create-context (&optional default-value)
+    (setq context-seq (1+ context-seq))
+    (js-object
+      :id (str "__elx_ctx_" context-seq)
+      :defaultValue default-value))
+
+  (defun provide (ctx value fn)
+    (let* ((scope (make-owner active-owner))
+           (ctx-map (new globalThis/Map))
+           (prev-owner active-owner))
+      (register-child-owner prev-owner scope)
+      (js-call ctx-map :set (get ctx :id) value)
+      (put scope :contexts ctx-map)
+      (setq active-owner scope)
+      (try
+        (funcall fn)
+        (finally
+          (setq active-owner prev-owner)))))
+
+  (defun inject (ctx)
+    (let ((id (get ctx :id))
+          (cur active-owner)
+          (found false)
+          (result (get ctx :defaultValue)))
+      (while (and (not (nil? cur)) (not found))
+        (let ((ctx-map (get cur :contexts)))
+          (if (and (not (nil? ctx-map)) (js-call ctx-map :has id))
+            (setq result (js-call ctx-map :get id)
+                  found t)
+            (setq cur (get cur :parent)))))
+      result))
+
+  ;; ============================================================================
+  ;; Glitch-Free Lazy Push-Pull Signal Graph
+  ;; ============================================================================
+
+  (defun track-source (source)
+    (when (not (nil? active-observer))
+      (let ((dep-set (get active-observer :depSet)))
+        (unless (js-call dep-set :has source)
+          (js-call dep-set :add source)
+          (js-call (get active-observer :deps) :push source)
+          (js-call (get source :subs) :add active-observer)))))
+
+  (defun detach-deps (node)
+    (let ((deps (get node :deps))
+          (idx 0))
+      (while (< idx (js-length deps))
+        (js-call (get (aref deps idx) :subs) :delete node)
+        (setq idx (1+ idx)))
+      (put node :deps (js-array))
+      (js-call (get node :depSet) :clear)))
+
+  (defun enqueue-effect (eff)
+    (unless (or (get eff :disposed) (get eff :queued))
+      (put eff :queued t)
+      (js-call pending-effects :push eff)))
+
+  (defun mark-downstream (subs next-state)
+    (let* ((arr (Array/from subs))
+           (idx 0)
+           (len (js-length arr)))
+      (while (< idx len)
+        (let* ((sub (aref arr idx))
+               (cur-state (get sub :state)))
+          (unless (get sub :disposed)
+            (when (< cur-state next-state)
+              (put sub :state next-state))
+            (if (= (get sub :kind) KIND_EFFECT)
+              (enqueue-effect sub)
+              (when (= cur-state STATE_CLEAN)
+                (mark-downstream (get sub :subs) STATE_CHECK)))))
+        (setq idx (1+ idx)))))
+
+  (defun dispose-computation (node)
+    (unless (get node :disposed)
+      (put node :disposed t)
+      (detach-deps node)
+      (let ((sub-set (get node :subs)))
+        (when (not (nil? sub-set))
+          (js-call sub-set :clear)))))
+
+  (defun eval-computation (node)
+    (when (get node :running)
+      (throw (new globalThis/Error "Cyclic reactive dependency detected")))
+    (detach-deps node)
+    (let ((comp-owner (get node :owner))
+          (prev-owner active-owner)
+          (prev-observer active-observer))
+      ;; Clear previous iteration child scopes and cleanups before re-evaluating
+      (let* ((children-set (get comp-owner :children))
+             (children (Array/from children-set))
+             (cidx (1- (js-length children))))
+        (js-call children-set :clear)
+        (while (>= cidx 0)
+          (dispose-owner (aref children cidx))
+          (setq cidx (1- cidx))))
+      (run-cleanups comp-owner)
+      (put node :running t)
+      (setq active-owner comp-owner
+            active-observer node)
+      (try
+        (let ((next-val (funcall (get node :fn) (get node :value))))
+          (when (= (get node :kind) KIND_COMPUTED)
+            (let ((had-val (get node :hasValue))
+                  (changed (if (not (get node :hasValue))
+                             t
+                             (not (values-equal? (get node :equals) (get node :value) next-val)))))
+              (put node :value next-val)
+              (put node :hasValue t)
+              ;; Promote waiting downstream CHECK nodes to DIRTY only when value actually changed
+              (when (and had-val changed)
+                (let* ((arr (Array/from (get node :subs)))
+                       (sidx 0)
+                       (slen (js-length arr)))
+                  (while (< sidx slen)
+                    (let ((sub (aref arr sidx)))
+                      (unless (get sub :disposed)
+                        (when (< (get sub :state) STATE_DIRTY)
+                          (put sub :state STATE_DIRTY))))
+                    (setq sidx (1+ sidx)))))))
+          (when (= (get node :kind) KIND_EFFECT)
+            (put node :value next-val))
+          (put node :state STATE_CLEAN))
+        (finally
+          (put node :running false)
+          (setq active-owner prev-owner
+                active-observer prev-observer)))))
+
+  (defun update-if-necessary (node)
+    (when (and (not (get node :disposed))
+               (not (= (get node :state) STATE_CLEAN)))
+      (when (= (get node :state) STATE_CHECK)
+        (let ((deps (get node :deps))
+              (didx 0)
+              (dlen (js-length (get node :deps))))
+          (while (and (< didx dlen)
+                      (not (= (get node :state) STATE_DIRTY)))
+            (let ((dep (aref deps didx)))
+              (when (= (get dep :kind) KIND_COMPUTED)
+                (update-if-necessary dep)))
+            (setq didx (1+ didx)))))
+      (if (= (get node :state) STATE_DIRTY)
+        (eval-computation node)
+        (put node :state STATE_CLEAN))))
+
+  (defun flush-effects ()
+    (unless (or flushing-effects (> batch-depth 0))
+      (setq flushing-effects t)
+      (try
+        (let ((idx 0))
+          (while (< idx (js-length pending-effects))
+            (let ((eff (aref pending-effects idx)))
+              (put eff :queued false)
+              (unless (get eff :disposed)
+                (try
+                  (update-if-necessary eff)
+                  (catch err
+                    (dispatch-owner-error (get eff :owner) err)))))
+            (setq idx (1+ idx))))
+        (finally
+          (setq pending-effects (js-array)
+                flushing-effects false)))))
+
+  (defun batch (fn)
+    (setq batch-depth (1+ batch-depth))
+    (try
+      (funcall fn)
+      (finally
+        (setq batch-depth (1- batch-depth))
+        (when (= batch-depth 0)
+          (flush-effects)))))
+
+  (defun untrack (fn)
+    (let ((prev-observer active-observer))
+      (setq active-observer nil)
+      (try
+        (funcall fn)
+        (finally
+          (setq active-observer prev-observer)))))
+
+  (defun peek (accessor)
+    (untrack accessor))
+
+  (defun signal (initial &optional options)
+    (let* ((equals-opt (if (nullish? options) nil (get options :equals)))
+           (node (js-object
+                   :kind 0
+                   :value initial
+                   :equals equals-opt
+                   :subs (new globalThis/Set)))
+           (read nil)
+           (write nil))
+      (setq read
+            (lambda ()
+              (track-source node)
+              (get node :value)))
+      (setq write
+            (lambda (next-or-fn)
+              (let* ((prev (get node :value))
+                     (next (if (= (value-type next-or-fn) "function")
+                             (funcall next-or-fn prev)
+                             next-or-fn)))
+                (if (values-equal? (get node :equals) prev next)
+                  prev
+                  (progn
+                    (put node :value next)
+                    (mark-downstream (get node :subs) STATE_DIRTY)
+                    (flush-effects)
+                    next)))))
+      (put read :peek (lambda () (get node :value)))
+      (put read :set write)
+      (js-array read write)))
+
+  (defun computed (fn &optional options)
+    (let* ((equals-opt (if (nullish? options) nil (get options :equals)))
+           (initial-val (if (nullish? options) nil (get options :value)))
+           (comp-owner (make-owner active-owner))
+           (node (js-object
+                   :kind KIND_COMPUTED
+                   :fn fn
+                   :value initial-val
+                   :hasValue false
+                   :equals equals-opt
+                   :state STATE_DIRTY
+                   :running false
+                   :disposed false
+                   :deps (js-array)
+                   :depSet (new globalThis/Set)
+                   :subs (new globalThis/Set)
+                   :owner comp-owner))
+           (read nil))
+      (register-child-owner active-owner comp-owner)
+      (when (not (nil? active-owner))
+        (on-cleanup (lambda () (dispose-computation node))))
+      (setq read
+            (lambda ()
+              (when (get node :running)
+                (throw (new globalThis/Error "Cyclic computed read detected")))
+              (update-if-necessary node)
+              (track-source node)
+              (get node :value)))
+      (put read :peek
+           (lambda ()
+             (untrack
+               (lambda ()
+                 (update-if-necessary node)
+                 (get node :value)))))
+      read))
+
+  (defun effect (fn &optional initial-val)
+    (let* ((eff-owner (make-owner active-owner))
+           (node (js-object
+                   :kind KIND_EFFECT
+                   :fn fn
+                   :value initial-val
+                   :state STATE_DIRTY
+                   :running false
+                   :queued false
+                   :disposed false
+                   :deps (js-array)
+                   :depSet (new globalThis/Set)
+                   :subs nil
+                   :owner eff-owner)))
+      (register-child-owner active-owner eff-owner)
+      (when (not (nil? active-owner))
+        (on-cleanup (lambda () (dispose-computation node))))
+      (try
+        (eval-computation node)
+        (catch err
+          (dispatch-owner-error eff-owner err)))
+      (lambda ()
+        (dispose-owner eff-owner)
+        (dispose-computation node))))
+
+  ;; ============================================================================
+  ;; Eliscript Atom / State-Cell / Transient Integration
+  ;; ============================================================================
+
+  (defun bind-atom (a &optional options)
+    (let* ((pair (signal (deref a) options))
+           (read (js-nth 0 pair))
+           (write (js-nth 1 pair))
+           (sync-box (js-object :active false))
+           (watch-key nil)
+           (cell nil))
+      (setq watch-seq (1+ watch-seq))
+      (setq watch-key (str "__elx_atom_" watch-seq))
+      (add-watch a watch-key
+                 (lambda (_key _ref _old-val new-val)
+                   (unless (get sync-box :active)
+                     (funcall write new-val))))
+      (when (not (nil? active-owner))
+        (on-cleanup (lambda () (remove-watch a watch-key))))
+      (setq cell (lambda () (funcall read)))
+      (put cell :atom a)
+      (put cell :read read)
+      (put cell :peek (get read :peek))
+      (put cell :set
+           (lambda (next-val)
+             (put sync-box :active t)
+             (try
+               (let ((res (reset! a next-val)))
+                 (funcall write res)
+                 res)
+               (finally
+                 (put sync-box :active false)))))
+      (put cell :swap
+           (lambda (transform &rest args)
+             (put sync-box :active t)
+             (try
+               (let ((res (apply swap! (js-cons a (js-cons transform args)))))
+                 (funcall write res)
+                 res)
+               (finally
+                 (put sync-box :active false)))))
+      (put cell :update (get cell :swap))
+      (put cell :dispose (lambda () (remove-watch a watch-key)))
+      cell))
+
+  (defun state-cell (initial &optional options)
+    (bind-atom (atom initial) options))
+
+  (defun from-atom (a &optional options)
+    (bind-atom a options))
+
+  (defun cell-get (cell)
+    (funcall cell))
+
+  (defun cell-peek (cell)
+    (funcall (get cell :peek)))
+
+  (defun cell-set! (cell value)
+    (funcall (get cell :set) value))
+
+  (defun cell-swap! (cell transform &rest args)
+    (let ((swap-fn (get cell :swap)))
+      (apply swap-fn (js-cons transform args))))
+
+  (defun with-transient (cell mutator)
+    (batch
+      (lambda ()
+        (let* ((current (cell-peek cell))
+               (tx (transient current)))
+          (funcall mutator tx)
+          (cell-set! cell (persistent! tx))))))
+
+  ;; Idiomatic JS aliases
+  (defconst createSignal signal)
+  (defconst createMemo computed)
+  (defconst createComputed computed)
+  (defconst createEffect effect)
+  (defconst createRoot create-root)
+  (defconst onCleanup on-cleanup)
+  (defconst onError register-error-handler)
+  (defconst getOwner get-owner)
+  (defconst runWithOwner run-with-owner)
+  (defconst getAbortSignal get-abort-signal)
+  (defconst getAsyncScope get-async-scope)
+  (defconst createContext create-context)
+  (defconst stateCell state-cell)
+  (defconst fromAtom from-atom)
+  (defconst cellGet cell-get)
+  (defconst cellPeek cell-peek)
+  (defconst cellSet cell-set!)
+  (defconst cellSwap cell-swap!)
+  (defconst withTransient with-transient)
+
+  (export
+    STATE_CLEAN STATE_CHECK STATE_DIRTY
+    identical? isIdentical
+    signal createSignal
+    computed createMemo createComputed
+    effect createEffect
+    batch untrack peek
+    create-root createRoot
+    on-cleanup onCleanup
+    register-error-handler onError
+    get-owner getOwner
+    run-with-owner runWithOwner
+    get-abort-signal getAbortSignal
+    get-async-scope getAsyncScope
+    create-context createContext
+    provide inject
+    state-cell stateCell
+    from-atom fromAtom
+    cell-get cellGet
+    cell-peek cellPeek
+    cell-set! cellSet
+    cell-swap! cellSwap
+    with-transient withTransient))

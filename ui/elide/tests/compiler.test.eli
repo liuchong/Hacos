@@ -1,0 +1,29 @@
+(module hacos.elide.tests.compiler
+  (import "eliscript/compiler" :as eli-compiler)
+  (import "elide/compiler" parse-elx compile-elx compile-elx-to-js)
+
+  (defun run-tests (t-ctx)
+    (let ((test (get t-ctx :test))
+          (assert-true (get t-ctx :assertTrue))
+          (assert-eq (get t-ctx :assertEq)))
+
+      (funcall test "elide/compiler preserves < and <= inside dynamic expressions" (lambda ()
+        (let* ((src "(module demo.cmp\n  (import \"elide/dom\" template)\n  (defun View () (<div data-lt={(< 1 2)} data-lte={(<= 2 2)}><span>{(if (< 3 5) \"yes\" \"no\")}</span></div>))\n  (export View))")
+               (res (compile-elx src "cmp.elx"))
+               (code (get res :code)))
+          (funcall assert-true (>= (js-call code :indexOf "(< 1 2)") 0) "preserves (< 1 2)")
+          (funcall assert-true (>= (js-call code :indexOf "(<= 2 2)") 0) "preserves (<= 2 2)")
+          (funcall assert-true (>= (js-call code :indexOf "template") 0) "emits hoisted template"))))
+
+      (funcall test "elide/compiler compiles .elx component to valid JS via eliscript/compiler" (lambda ()
+        (let* ((src "(module demo.card\n  (import \"elide/dom\" template set-prop set-class insert)\n  (defun Card (props)\n    (<section class=\"card\" data-count={(funcall (get props :count))}><h2>{(get props :title)}</h2></section>))\n  (export Card))")
+               (parsed (parse-elx src "card.elx"))
+               (compiled-elx (compile-elx src "card.elx"))
+               (compiled (compile-elx-to-js src "card.elx" eli-compiler)))
+          (funcall assert-true (js-call (get parsed :pieces) :some (lambda (p) (= (get p :kind) "element"))) "parse-elx extracts JSX element pieces")
+          (funcall assert-true (>= (js-call (get compiled :javascript) :indexOf "function Card(props)") 0) "compiles Card function")
+          (funcall assert-true (>= (js-call (get compiled :javascript) :indexOf "export {Card}") 0) "exports Card symbol")
+          (funcall assert-eq (js-length (get compiled-elx :templates)) 1 "records 1 hoisted static template"))))))
+
+  (defconst runTests run-tests)
+  (export run-tests runTests))

@@ -1,0 +1,86 @@
+(module hacos.bridge.ws
+  (import "elide/core" signal)
+
+  (defun create-ws-client (opts)
+    (let* ((options (or opts (js-object)))
+           (url (get options :url))
+           (ws-ctor (or (get options :WebSocketCtor)
+                        (if (nullish? globalThis/WebSocket) undefined globalThis/WebSocket)))
+           (on-message (get options :onMessage))
+           (on-error (get options :onError))
+           (max-queue (or (get options :maxQueue) 256))
+           (state-pair (signal "closed"))
+           (status (aref state-pair 0))
+           (set-status (aref state-pair 1))
+           (queue (js-array))
+           (socket undefined)
+           (stopped false)
+           (attempts 0)
+           (timer undefined)
+           (flush-fn undefined)
+           (connect-fn undefined))
+
+      (setq flush-fn
+        (lambda ()
+          (when (and socket (= (get socket :readyState) 1))
+            (while (> (js-length queue) 0)
+              (let ((msg (js-call queue :shift)))
+                (js-call socket :send msg))))))
+
+      (setq connect-fn
+        (lambda ()
+          (when (and (not stopped) ws-ctor url)
+            (funcall set-status "connecting")
+            (let ((ws (new ws-ctor url)))
+              (setq socket ws)
+              (put ws :onopen (lambda ()
+                                (setq attempts 0)
+                                (funcall set-status "open")
+                                (funcall flush-fn)))
+              (put ws :onmessage (lambda (ev)
+                                   (let* ((raw (get ev :data))
+                                          (parsed (if (= (value-type raw) "string")
+                                                    (try (JSON/parse raw) (catch _e raw))
+                                                    raw)))
+                                     (when (= (value-type on-message) "function")
+                                       (funcall on-message parsed raw)))))
+              (put ws :onerror (lambda (err)
+                                 (when (= (value-type on-error) "function")
+                                   (funcall on-error err))))
+              (put ws :onclose (lambda ()
+                                 (funcall set-status "closed")
+                                 (when (not stopped)
+                                   (let ((delay (Math/min 15000 (* 250 (Math/pow 2 (Math/min attempts 8))))))
+                                     (setq attempts (+ attempts 1))
+                                     (setq timer (globalThis/setTimeout (lambda () (funcall connect-fn)) delay))))))))))
+
+      (js-object
+        :status status
+        :connect (lambda ()
+                   (setq stopped false)
+                   (funcall connect-fn))
+        :send (lambda (payload)
+                (let ((wire (if (= (value-type payload) "string") payload (JSON/stringify payload))))
+                  (if (and socket (= (get socket :readyState) 1))
+                    (do
+                      (js-call socket :send wire)
+                      t)
+                    (do
+                      (when (>= (js-length queue) max-queue)
+                        (js-call queue :shift))
+                      (js-call queue :push wire)
+                      false))))
+        :pendingCount (lambda () (js-length queue))
+        :close (lambda ()
+                 (setq stopped t)
+                 (when timer
+                   (globalThis/clearTimeout timer)
+                   (setq timer undefined))
+                 (when socket
+                   (try (js-call socket :close) (catch _e undefined)))
+                 (funcall set-status "closed")))))
+
+  (defconst createWsClient create-ws-client)
+
+  (export
+    create-ws-client createWsClient))

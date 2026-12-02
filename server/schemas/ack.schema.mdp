@@ -1,0 +1,18 @@
+# Sections
+
+| name | kind | required | additional |
+| --- | --- | --- | --- |
+| Ack | object | true | false |
+
+# Ack
+
+| name | type | required | enum | max_len |
+| --- | --- | --- | --- | --- |
+| mdp | string | true | 1.1 | 16 |
+| ack_id | string | true | | 128 |
+| target_kind | string | true | request, broadcast, handoff | 32 |
+| target_id | string | true | | 128 |
+| actor_id | string | true | | 128 |
+| decision | string | true | accepted, rejected, done, noted | 32 |
+| note | string | false | | 1000 |
+| created_at | string | true | | 64 |

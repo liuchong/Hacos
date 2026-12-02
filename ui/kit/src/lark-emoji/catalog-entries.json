@@ -1,0 +1,2392 @@
+[
+  {
+    "code": "THUMBSUP",
+    "assetId": "thumbsup",
+    "label": "赞",
+    "aliases": [
+      "赞",
+      "点赞",
+      "强",
+      "大拇指",
+      "thumbsup"
+    ],
+    "category": "quick",
+    "fallbackGlyph": "👍",
+    "description": "表示认可、赞同或鼓励",
+    "skinToneStem": "Thumbsup"
+  },
+  {
+    "code": "OK",
+    "assetId": "ok",
+    "label": "OK",
+    "aliases": [
+      "OK",
+      "ok",
+      "好的",
+      "没问题",
+      "收到"
+    ],
+    "category": "quick",
+    "fallbackGlyph": "👌",
+    "description": "表示收到、确认或没问题"
+  },
+  {
+    "code": "DONE",
+    "assetId": "done",
+    "label": "完成",
+    "aliases": [
+      "完成",
+      "已完成",
+      "DONE",
+      "done",
+      "搞定"
+    ],
+    "category": "quick",
+    "fallbackGlyph": "✅",
+    "description": "表示任务已完成或问题已解决"
+  },
+  {
+    "code": "JIAYI",
+    "assetId": "jiayi",
+    "label": "加一",
+    "aliases": [
+      "加一",
+      "+1",
+      "JIAYI",
+      "附议"
+    ],
+    "category": "quick",
+    "fallbackGlyph": "+1",
+    "description": "表示赞同附议（+1）"
+  },
+  {
+    "code": "HEART",
+    "assetId": "heart",
+    "label": "爱心",
+    "aliases": [
+      "爱心",
+      "红心",
+      "心"
+    ],
+    "category": "quick",
+    "fallbackGlyph": "❤️",
+    "description": "表达喜爱、支持或感谢"
+  },
+  {
+    "code": "APPLAUSE",
+    "assetId": "applause",
+    "label": "鼓掌",
+    "aliases": [
+      "鼓掌",
+      "赞赏",
+      "拍手"
+    ],
+    "category": "quick",
+    "fallbackGlyph": "👏",
+    "description": "表达热烈赞赏与喝彩",
+    "skinToneStem": "Applause"
+  },
+  {
+    "code": "THANKS",
+    "assetId": "thanks",
+    "label": "感谢",
+    "aliases": [
+      "双手合十",
+      "感谢",
+      "谢谢",
+      "拜托"
+    ],
+    "category": "quick",
+    "fallbackGlyph": "🙏",
+    "description": "表示感谢、拜托或辛苦了",
+    "skinToneStem": "Thanks"
+  },
+  {
+    "code": "LGTM",
+    "assetId": "lgtm",
+    "label": "LGTM",
+    "aliases": [
+      "LGTM",
+      "lgtm",
+      "通过"
+    ],
+    "category": "quick",
+    "fallbackGlyph": "LGTM",
+    "description": "评审通过（Looks Good To Me）"
+  },
+  {
+    "code": "OnIt",
+    "assetId": "onit",
+    "label": "马上处理",
+    "aliases": [
+      "马上处理",
+      "处理中",
+      "正在处理"
+    ],
+    "category": "work",
+    "fallbackGlyph": "⚡",
+    "description": "表示已接手、正在马上处理"
+  },
+  {
+    "code": "OneSecond",
+    "assetId": "onesecond",
+    "label": "稍等",
+    "aliases": [
+      "稍等",
+      "等一下"
+    ],
+    "category": "work",
+    "fallbackGlyph": "⏳",
+    "description": "表示请稍等片刻、马上回来"
+  },
+  {
+    "code": "Get",
+    "assetId": "get",
+    "label": "了解",
+    "aliases": [
+      "了解",
+      "知道了",
+      "明白"
+    ],
+    "category": "work",
+    "fallbackGlyph": "Get",
+    "description": "表示已收到并理解信息"
+  },
+  {
+    "code": "YouAreTheBest",
+    "assetId": "youarethebest",
+    "label": "你最棒",
+    "aliases": [
+      "你最棒",
+      "太棒了",
+      "优秀"
+    ],
+    "category": "work",
+    "fallbackGlyph": "🌟",
+    "description": "称赞对方表现出色、你最棒"
+  },
+  {
+    "code": "OKR",
+    "assetId": "okr",
+    "label": "OKR",
+    "aliases": [
+      "OKR",
+      "目标"
+    ],
+    "category": "work",
+    "fallbackGlyph": "OKR",
+    "description": "关联 OKR 目标或关键结果进展"
+  },
+  {
+    "code": "Yes",
+    "assetId": "yes",
+    "label": "对",
+    "aliases": [
+      "对",
+      "是的",
+      "可以"
+    ],
+    "category": "work",
+    "fallbackGlyph": "✔",
+    "description": "表示同意、确定或正确"
+  },
+  {
+    "code": "No",
+    "assetId": "no",
+    "label": "不",
+    "aliases": [
+      "不",
+      "不行",
+      "拒绝"
+    ],
+    "category": "work",
+    "fallbackGlyph": "✖",
+    "description": "表示不同意、拒绝或否决"
+  },
+  {
+    "code": "CheckMark",
+    "assetId": "checkmark",
+    "label": "对勾",
+    "aliases": [
+      "对勾",
+      "打勾",
+      "已核"
+    ],
+    "category": "work",
+    "fallbackGlyph": "✅",
+    "description": "确认核对无误或验收通过"
+  },
+  {
+    "code": "CrossMark",
+    "assetId": "crossmark",
+    "label": "叉",
+    "aliases": [
+      "叉",
+      "取消"
+    ],
+    "category": "work",
+    "fallbackGlyph": "❌",
+    "description": "表示不通过、失败或取消"
+  },
+  {
+    "code": "MinusOne",
+    "assetId": "minusone",
+    "label": "减一",
+    "aliases": [
+      "减一",
+      "-1"
+    ],
+    "category": "work",
+    "fallbackGlyph": "-1",
+    "description": "表示不赞同或减一票（-1）"
+  },
+  {
+    "code": "Hundred",
+    "assetId": "hundred",
+    "label": "满分",
+    "aliases": [
+      "100",
+      "100分",
+      "满分"
+    ],
+    "category": "work",
+    "fallbackGlyph": "💯",
+    "description": "称赞表现完美、一百分"
+  },
+  {
+    "code": "Typing",
+    "assetId": "typing",
+    "label": "敲键盘",
+    "aliases": [
+      "敲键盘",
+      "打字",
+      "码字",
+      "忙碌输入"
+    ],
+    "category": "work",
+    "fallbackGlyph": "⌨️",
+    "description": "表示正在忙碌输入或开发中"
+  },
+  {
+    "code": "StatusFlashOfInspiration",
+    "assetId": "idea",
+    "label": "灵光一闪",
+    "aliases": [
+      "灵光一闪",
+      "灵感",
+      "好主意"
+    ],
+    "category": "work",
+    "fallbackGlyph": "💡",
+    "description": "表示灵光一闪、有了好主意"
+  },
+  {
+    "code": "Pin",
+    "assetId": "pin",
+    "label": "置顶",
+    "aliases": [
+      "置顶",
+      "钉住"
+    ],
+    "category": "work",
+    "fallbackGlyph": "📌",
+    "description": "高亮重点、收藏或置顶提醒"
+  },
+  {
+    "code": "Fire",
+    "assetId": "fire",
+    "label": "火热",
+    "aliases": [
+      "火",
+      "火热",
+      "着火"
+    ],
+    "category": "work",
+    "fallbackGlyph": "🔥",
+    "description": "形容讨论热烈、干劲十足或很厉害"
+  },
+  {
+    "code": "AWESOMEN",
+    "assetId": "awesomen",
+    "label": "牛",
+    "aliases": [
+      "牛",
+      "太强了",
+      "666"
+    ],
+    "category": "work",
+    "fallbackGlyph": "🐮",
+    "description": "赞叹非常厉害、牛气"
+  },
+  {
+    "code": "GoGoGo",
+    "assetId": "gogogo",
+    "label": "冲冲冲",
+    "aliases": [
+      "冲冲冲",
+      "奥利给",
+      "出发"
+    ],
+    "category": "work",
+    "fallbackGlyph": "🚀",
+    "description": "鼓舞干劲、立刻行动起来"
+  },
+  {
+    "code": "VRHeadset",
+    "assetId": "vrheadset",
+    "label": "VR",
+    "aliases": [
+      "VR",
+      "沉浸体验"
+    ],
+    "category": "work",
+    "fallbackGlyph": "🥽",
+    "description": "戴上 VR 探索或黑科技感"
+  },
+  {
+    "code": "HEADSET",
+    "assetId": "headset",
+    "label": "戴耳机",
+    "aliases": [
+      "耳机",
+      "听歌",
+      "语音中"
+    ],
+    "category": "work",
+    "fallbackGlyph": "🎧",
+    "description": "戴着耳机专注工作或通话中"
+  },
+  {
+    "code": "MeMeMe",
+    "assetId": "mememe",
+    "label": "选我",
+    "aliases": [
+      "选我",
+      "举手",
+      "我来"
+    ],
+    "category": "work",
+    "fallbackGlyph": "🙋",
+    "description": "积极举手：选我选我"
+  },
+  {
+    "code": "Partying",
+    "assetId": "partying",
+    "label": "狂欢",
+    "aliases": [
+      "狂欢",
+      "派对",
+      "吹哨庆祝"
+    ],
+    "category": "work",
+    "fallbackGlyph": "🥳",
+    "description": "欢庆好消息、热烈喝彩"
+  },
+  {
+    "code": "Shrug",
+    "assetId": "shrug",
+    "label": "耸肩",
+    "aliases": [
+      "耸肩",
+      "摊手",
+      "随缘"
+    ],
+    "category": "work",
+    "fallbackGlyph": "🤷",
+    "description": "表示摊手无奈或听之任之"
+  },
+  {
+    "code": "2026",
+    "assetId": "year2026",
+    "label": "2026",
+    "aliases": [
+      "2026",
+      "新年快乐"
+    ],
+    "category": "work",
+    "fallbackGlyph": "🎊",
+    "description": "欢庆新年到来"
+  },
+  {
+    "code": "2022",
+    "assetId": "year2022",
+    "label": "2022",
+    "aliases": [
+      "2022"
+    ],
+    "category": "work",
+    "fallbackGlyph": "🎊",
+    "description": "虎年新年祝福"
+  },
+  {
+    "code": "ThumbsDown",
+    "assetId": "thumbsdown",
+    "label": "踩",
+    "aliases": [
+      "踩",
+      "弱"
+    ],
+    "category": "gesture",
+    "fallbackGlyph": "👎",
+    "description": "表示踩或不赞成该观点",
+    "skinToneStem": "Thumbsdown"
+  },
+  {
+    "code": "MUSCLE",
+    "assetId": "muscle",
+    "label": "加油",
+    "aliases": [
+      "加油",
+      "努力",
+      "强壮",
+      "奋斗"
+    ],
+    "category": "gesture",
+    "fallbackGlyph": "💪",
+    "description": "加油打气、努力奋斗",
+    "skinToneStem": "Muscle"
+  },
+  {
+    "code": "FINGERHEART",
+    "assetId": "fingerheart",
+    "label": "比心",
+    "aliases": [
+      "送心",
+      "比心",
+      "小心心"
+    ],
+    "category": "gesture",
+    "fallbackGlyph": "🫰",
+    "description": "比心表达喜欢或感谢",
+    "skinToneStem": "Fingerheart"
+  },
+  {
+    "code": "FISTBUMP",
+    "assetId": "fistbump",
+    "label": "碰拳",
+    "aliases": [
+      "碰拳",
+      "击拳"
+    ],
+    "category": "gesture",
+    "fallbackGlyph": "🤜",
+    "description": "碰拳致意、默契加油",
+    "skinToneStem": "Fistbump"
+  },
+  {
+    "code": "SALUTE",
+    "assetId": "salute",
+    "label": "抱拳",
+    "aliases": [
+      "抱拳",
+      "拜托了"
+    ],
+    "category": "gesture",
+    "fallbackGlyph": "🙏",
+    "description": "抱拳致敬或请多多关照",
+    "skinToneStem": "Salute"
+  },
+  {
+    "code": "SHAKE",
+    "assetId": "shake",
+    "label": "握手",
+    "aliases": [
+      "握手",
+      "合作"
+    ],
+    "category": "gesture",
+    "fallbackGlyph": "🤝",
+    "description": "握手达成一致或友好合作",
+    "skinToneStem": "Shake"
+  },
+  {
+    "code": "HIGHFIVE",
+    "assetId": "highfive",
+    "label": "击掌",
+    "aliases": [
+      "击掌",
+      "拍掌"
+    ],
+    "category": "gesture",
+    "fallbackGlyph": "🙌",
+    "description": "击掌庆祝或热烈响应",
+    "skinToneStem": "Highfive"
+  },
+  {
+    "code": "WAVE",
+    "assetId": "wave",
+    "label": "挥手",
+    "aliases": [
+      "挥手",
+      "拜拜",
+      "你好",
+      "再见"
+    ],
+    "category": "gesture",
+    "fallbackGlyph": "👋",
+    "description": "友好打招呼或挥手告别",
+    "skinToneStem": "Wave"
+  },
+  {
+    "code": "HUG",
+    "assetId": "hug",
+    "label": "拥抱",
+    "aliases": [
+      "抱抱",
+      "拥抱"
+    ],
+    "category": "gesture",
+    "fallbackGlyph": "🤗",
+    "description": "给予温暖拥抱或鼓励"
+  },
+  {
+    "code": "UPPERLEFT",
+    "assetId": "upperleft",
+    "label": "指",
+    "aliases": [
+      "去吧",
+      "冲鸭",
+      "左上",
+      "指"
+    ],
+    "category": "gesture",
+    "fallbackGlyph": "👆",
+    "description": "指出重点、向上冲刺",
+    "skinToneStem": "UpperLeft"
+  },
+  {
+    "code": "PRAISE",
+    "assetId": "praise",
+    "label": "OK手势",
+    "aliases": [
+      "OK手势",
+      "真棒",
+      "稳"
+    ],
+    "category": "gesture",
+    "fallbackGlyph": "👌",
+    "description": "比出 OK 手势表示赞赏",
+    "skinToneStem": "Praise"
+  },
+  {
+    "code": "CLAP",
+    "assetId": "clap",
+    "label": "拍手",
+    "aliases": [
+      "拍手",
+      "鼓掌欢迎"
+    ],
+    "category": "gesture",
+    "fallbackGlyph": "👏",
+    "description": "双手鼓掌表示认可",
+    "skinToneStem": "Clap"
+  },
+  {
+    "code": "FlowerHand",
+    "assetId": "flowerhand",
+    "label": "送花",
+    "aliases": [
+      "送花",
+      "小红花给你"
+    ],
+    "category": "gesture",
+    "fallbackGlyph": "💐",
+    "description": "递上一朵小红花安慰与鼓励",
+    "skinToneStem": "FlowerHand"
+  },
+  {
+    "code": "SMILE",
+    "assetId": "smile",
+    "label": "微笑",
+    "aliases": [
+      "微笑",
+      "笑脸"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😊",
+    "description": "友好微笑"
+  },
+  {
+    "code": "BLUSH",
+    "assetId": "blush",
+    "label": "害羞",
+    "aliases": [
+      "害羞",
+      "脸红"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😳",
+    "description": "腼腆害羞、不好意思"
+  },
+  {
+    "code": "LAUGH",
+    "assetId": "laugh",
+    "label": "大笑",
+    "aliases": [
+      "大笑",
+      "哈哈"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😄",
+    "description": "开心大笑"
+  },
+  {
+    "code": "LOL",
+    "assetId": "lol",
+    "label": "笑哭",
+    "aliases": [
+      "笑哭",
+      "破涕为笑"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😂",
+    "description": "忍不住笑出眼泪"
+  },
+  {
+    "code": "SMIRK",
+    "assetId": "smirk",
+    "label": "偷笑",
+    "aliases": [
+      "新月脸",
+      "坏笑",
+      "偷笑"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😏",
+    "description": "略带调皮地偷笑"
+  },
+  {
+    "code": "FACEPALM",
+    "assetId": "facepalm",
+    "label": "捂脸",
+    "aliases": [
+      "捂脸",
+      "破防"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🤦",
+    "description": "感到无奈或忍不住捂脸"
+  },
+  {
+    "code": "LOVE",
+    "assetId": "love",
+    "label": "花痴",
+    "aliases": [
+      "花痴",
+      "喜爱"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😍",
+    "description": "十分喜欢、眼冒爱心"
+  },
+  {
+    "code": "WINK",
+    "assetId": "wink",
+    "label": "眨眼",
+    "aliases": [
+      "眨眼",
+      "调皮",
+      "wink"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😉",
+    "description": "俏皮眨眼、心照不宣"
+  },
+  {
+    "code": "PROUD",
+    "assetId": "proud",
+    "label": "得意",
+    "aliases": [
+      "骄傲",
+      "墨镜",
+      "酷"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😎",
+    "description": "自豪得意、神气十足"
+  },
+  {
+    "code": "SMART",
+    "assetId": "smart",
+    "label": "机智",
+    "aliases": [
+      "机智",
+      "聪明",
+      "推眼镜"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🤓",
+    "description": "机智聪明、很有想法"
+  },
+  {
+    "code": "THINKING",
+    "assetId": "thinking",
+    "label": "思考",
+    "aliases": [
+      "思考",
+      "想一想"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🤔",
+    "description": "正在认真思考或提出疑问"
+  },
+  {
+    "code": "SOB",
+    "assetId": "sob",
+    "label": "泣不成声",
+    "aliases": [
+      "泣不成声",
+      "爆哭",
+      "大哭"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😭",
+    "description": "伤心欲绝、泣不成声"
+  },
+  {
+    "code": "CRY",
+    "assetId": "cry",
+    "label": "流泪",
+    "aliases": [
+      "流泪",
+      "委屈",
+      "泪目"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😢",
+    "description": "难过、委屈或感动落泪"
+  },
+  {
+    "code": "SPEECHLESS",
+    "assetId": "speechless",
+    "label": "黑线",
+    "aliases": [
+      "黑线",
+      "无语"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😓",
+    "description": "无语、满头黑线"
+  },
+  {
+    "code": "ANGRY",
+    "assetId": "angry",
+    "label": "发怒",
+    "aliases": [
+      "怒",
+      "生气",
+      "愤怒"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😠",
+    "description": "表达生气、不满或抗议"
+  },
+  {
+    "code": "WOW",
+    "assetId": "wow",
+    "label": "惊讶",
+    "aliases": [
+      "惊讶",
+      "哇"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😮",
+    "description": "感到惊讶、意外或惊叹"
+  },
+  {
+    "code": "DIZZY",
+    "assetId": "dizzy",
+    "label": "晕",
+    "aliases": [
+      "晕",
+      "头晕"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😵",
+    "description": "晕头转向、还没缓过来"
+  },
+  {
+    "code": "SHHH",
+    "assetId": "shhh",
+    "label": "嘘",
+    "aliases": [
+      "嘘",
+      "安静",
+      "保密"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🤫",
+    "description": "提醒小声、嘘或暂时保密"
+  },
+  {
+    "code": "SLEEP",
+    "assetId": "sleep",
+    "label": "睡觉",
+    "aliases": [
+      "睡觉",
+      "晚安"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😴",
+    "description": "正在休息或睡觉中"
+  },
+  {
+    "code": "GLANCE",
+    "assetId": "glance",
+    "label": "白眼",
+    "aliases": [
+      "白眼",
+      "斜眼"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🙄",
+    "description": "翻白眼、略显无奈"
+  },
+  {
+    "code": "FROWN",
+    "assetId": "frown",
+    "label": "皱眉",
+    "aliases": [
+      "皱眉",
+      "难过"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😞",
+    "description": "皱眉疑惑或感到为难"
+  },
+  {
+    "code": "SICK",
+    "assetId": "sick",
+    "label": "生病",
+    "aliases": [
+      "生病",
+      "感冒",
+      "口罩"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😷",
+    "description": "身体不适或戴口罩防护"
+  },
+  {
+    "code": "KISS",
+    "assetId": "kiss",
+    "label": "飞吻",
+    "aliases": [
+      "飞吻",
+      "亲亲"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😘",
+    "description": "送上飞吻表达喜欢"
+  },
+  {
+    "code": "MONEY",
+    "assetId": "money",
+    "label": "发财",
+    "aliases": [
+      "发财",
+      "暴富"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🤑",
+    "description": "恭喜发财或期待好运收益"
+  },
+  {
+    "code": "SKULL",
+    "assetId": "skull",
+    "label": "骷髅",
+    "aliases": [
+      "骷髅",
+      "寄了"
+    ],
+    "category": "face",
+    "fallbackGlyph": "💀",
+    "description": "吓一跳、社死或调侃惊呆"
+  },
+  {
+    "code": "SLIGHT",
+    "assetId": "slight",
+    "label": "微笑狗",
+    "aliases": [
+      "浅笑",
+      "狗头微笑",
+      "微微笑"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🙂",
+    "description": "看似礼貌实则暗含微妙情绪的微笑"
+  },
+  {
+    "code": "XBLUSH",
+    "assetId": "xblush",
+    "label": "憨笑",
+    "aliases": [
+      "憨笑",
+      "眯眼笑"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😁",
+    "description": "开心露齿笑到眯起眼睛"
+  },
+  {
+    "code": "INNOCENTSMILE",
+    "assetId": "innocentsmile",
+    "label": "露齿笑",
+    "aliases": [
+      "露齿笑",
+      "傻笑"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😃",
+    "description": "天真开朗地露齿大笑"
+  },
+  {
+    "code": "CHUCKLE",
+    "assetId": "chuckle",
+    "label": "坏笑",
+    "aliases": [
+      "呲牙",
+      "缺牙大笑",
+      "嘿嘿"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😆",
+    "description": "爽朗又带点顽皮的开怀大笑"
+  },
+  {
+    "code": "TEARS",
+    "assetId": "tears",
+    "label": "眼泪汪汪",
+    "aliases": [
+      "眼泪汪汪",
+      "可怜",
+      "想哭"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🥹",
+    "description": "感动或委屈到眼眶含泪"
+  },
+  {
+    "code": "WITTY",
+    "assetId": "witty",
+    "label": "灵光",
+    "aliases": [
+      "灵光",
+      "小机灵",
+      "点子"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😏",
+    "description": "灵机一动、自信满满"
+  },
+  {
+    "code": "NOSEPICK",
+    "assetId": "nosepick",
+    "label": "抠鼻",
+    "aliases": [
+      "抠鼻",
+      "无聊",
+      "挖鼻孔"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🥱",
+    "description": "淡定抠鼻、略显敷衍"
+  },
+  {
+    "code": "SLAP",
+    "assetId": "slap",
+    "label": "打脸",
+    "aliases": [
+      "打脸",
+      "鞋印"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🤦",
+    "description": "调侃遭遇反转或被打脸"
+  },
+  {
+    "code": "SPITBLOOD",
+    "assetId": "spitblood",
+    "label": "吐血",
+    "aliases": [
+      "吐血",
+      "血槽空了"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😵",
+    "description": "累到吐血或吐槽太离谱"
+  },
+  {
+    "code": "ERROR",
+    "assetId": "error",
+    "label": "黑脸",
+    "aliases": [
+      "黑脸",
+      "懵",
+      "尴尬黑"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🌑",
+    "description": "惊愕黑脸、不知所措"
+  },
+  {
+    "code": "EMBARRASSED",
+    "assetId": "embarrassed",
+    "label": "流汗",
+    "aliases": [
+      "流汗",
+      "尴尬",
+      "擦汗"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😰",
+    "description": "感到尴尬、不知如何回应"
+  },
+  {
+    "code": "FullMoonFace",
+    "assetId": "fullmoonface",
+    "label": "月亮脸",
+    "aliases": [
+      "月亮脸",
+      "黑煤球",
+      "微笑黑"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🌚",
+    "description": "神秘莫测的黑月亮微笑"
+  },
+  {
+    "code": "TOASTED",
+    "assetId": "toasted",
+    "label": "海绵笑",
+    "aliases": [
+      "呲牙笑",
+      "咧嘴大笑"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😬",
+    "description": "灿烂到略显魔性的露齿大笑"
+  },
+  {
+    "code": "EYESCLOSED",
+    "assetId": "eyesclosed",
+    "label": "闭眼",
+    "aliases": [
+      "闭眼",
+      "惬意",
+      "享受"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😌",
+    "description": "惬意放松地闭眼微微笑"
+  },
+  {
+    "code": "SMOOCH",
+    "assetId": "smooch",
+    "label": "亲亲",
+    "aliases": [
+      "嘟嘴",
+      "么么"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😗",
+    "description": "嘟嘴送出亲切一吻"
+  },
+  {
+    "code": "DROOL",
+    "assetId": "drool",
+    "label": "星星眼",
+    "aliases": [
+      "星星眼",
+      "崇拜",
+      "厉害"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🤩",
+    "description": "满眼冒星星、十分崇拜期待"
+  },
+  {
+    "code": "OBSESSED",
+    "assetId": "obsessed",
+    "label": "爱心笑",
+    "aliases": [
+      "爱心笑",
+      "超喜欢"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😍",
+    "description": "两眼放光充满喜爱"
+  },
+  {
+    "code": "TRICK",
+    "assetId": "trick",
+    "label": "调皮",
+    "aliases": [
+      "调皮",
+      "吐舌眨眼"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😜",
+    "description": "调皮吐舌头开个玩笑"
+  },
+  {
+    "code": "YEAH",
+    "assetId": "yeah",
+    "label": "耶",
+    "aliases": [
+      "耶",
+      "比耶",
+      "胜利"
+    ],
+    "category": "face",
+    "fallbackGlyph": "✌️",
+    "description": "双手比耶开心庆祝成功"
+  },
+  {
+    "code": "CRAZY",
+    "assetId": "crazy",
+    "label": "抓狂",
+    "aliases": [
+      "抓狂",
+      "眼花",
+      "崩溃"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🤪",
+    "description": "兴奋或崩溃到眼冒金花"
+  },
+  {
+    "code": "TEASE",
+    "assetId": "tease",
+    "label": "鬼脸",
+    "aliases": [
+      "鬼脸",
+      "吐舌",
+      "略略略"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😝",
+    "description": "做鬼脸轻松调侃一下"
+  },
+  {
+    "code": "SHOWOFF",
+    "assetId": "showoff",
+    "label": "炫耀",
+    "aliases": [
+      "炫耀",
+      "闪亮",
+      "帅"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😎",
+    "description": "酷炫展示、牙齿闪光"
+  },
+  {
+    "code": "COMFORT",
+    "assetId": "comfort",
+    "label": "揉揉",
+    "aliases": [
+      "揉揉",
+      "安慰",
+      "摸摸头"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🤗",
+    "description": "温柔揉揉安慰、摸摸头鼓励"
+  },
+  {
+    "code": "SHY",
+    "assetId": "shy",
+    "label": "害羞",
+    "aliases": [
+      "害羞",
+      "脸红",
+      "脸红鼓气"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😳",
+    "description": "腼腆害羞、不好意思"
+  },
+  {
+    "code": "SILENT",
+    "assetId": "silent",
+    "label": "闭嘴",
+    "aliases": [
+      "闭嘴",
+      "封口",
+      "不说话"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🤐",
+    "description": "嘴巴封住、保持沉默"
+  },
+  {
+    "code": "WHAT",
+    "assetId": "what",
+    "label": "疑问",
+    "aliases": [
+      "疑问",
+      "问号",
+      "啥"
+    ],
+    "category": "face",
+    "fallbackGlyph": "❓",
+    "description": "满脸问号、还没搞懂"
+  },
+  {
+    "code": "SMUG",
+    "assetId": "smug",
+    "label": "得意笑",
+    "aliases": [
+      "坏笑托腮",
+      "得意"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😏",
+    "description": "托着下巴一脸小得意"
+  },
+  {
+    "code": "HAUGHTY",
+    "assetId": "haughty",
+    "label": "哼",
+    "aliases": [
+      "哼",
+      "傲娇",
+      "不服"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😤",
+    "description": "傲娇地轻哼一声"
+  },
+  {
+    "code": "WAIL",
+    "assetId": "wail",
+    "label": "哇哇大哭",
+    "aliases": [
+      "哇哇大哭",
+      "嚎啕大哭"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😭",
+    "description": "放声嚎啕大哭"
+  },
+  {
+    "code": "BLUBBER",
+    "assetId": "blubber",
+    "label": "泪奔",
+    "aliases": [
+      "泪奔",
+      "痛哭"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😭",
+    "description": "委屈到眼泪狂飙"
+  },
+  {
+    "code": "WHIMPER",
+    "assetId": "whimper",
+    "label": "委屈",
+    "aliases": [
+      "委屈",
+      "手指对点",
+      "可怜"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🥺",
+    "description": "可怜委屈地小声抗议"
+  },
+  {
+    "code": "WRONGED",
+    "assetId": "wronged",
+    "label": "楚楚可怜",
+    "aliases": [
+      "楚楚可怜",
+      "求安慰"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🥺",
+    "description": "闪着大眼睛求抱抱安慰"
+  },
+  {
+    "code": "LOOKDOWN",
+    "assetId": "lookdown",
+    "label": "翻白眼",
+    "aliases": [
+      "翻白眼",
+      "无语斜眼"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😒",
+    "description": "无语斜眼表示嫌弃"
+  },
+  {
+    "code": "SCOWL",
+    "assetId": "scowl",
+    "label": "大怒",
+    "aliases": [
+      "大怒",
+      "怒吼"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🤬",
+    "description": "怒气冲天大声抗议"
+  },
+  {
+    "code": "STRIVE",
+    "assetId": "strive",
+    "label": "奋斗",
+    "aliases": [
+      "奋斗头带",
+      "拼了",
+      "努力奋斗"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😤",
+    "description": "系上奋斗头带全力拼搏"
+  },
+  {
+    "code": "SHOCKED",
+    "assetId": "shocked",
+    "label": "惊呆",
+    "aliases": [
+      "惊呆",
+      "惊恐",
+      "吓一跳"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😱",
+    "description": "震惊到下巴掉下来"
+  },
+  {
+    "code": "TERROR",
+    "assetId": "terror",
+    "label": "惊恐",
+    "aliases": [
+      "惊恐",
+      "捂脸尖叫"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😱",
+    "description": "吓一大跳抱脸尖叫"
+  },
+  {
+    "code": "PETRIFIED",
+    "assetId": "petrified",
+    "label": "石化",
+    "aliases": [
+      "石化",
+      "裂开",
+      "呆住"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🗿",
+    "description": "震惊到原地裂开石化"
+  },
+  {
+    "code": "DROWSY",
+    "assetId": "drowsy",
+    "label": "犯困",
+    "aliases": [
+      "犯困",
+      "冒泡",
+      "困倦"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😪",
+    "description": "困到吹出鼻涕泡"
+  },
+  {
+    "code": "DULL",
+    "assetId": "dull",
+    "label": "发呆",
+    "aliases": [
+      "发呆",
+      "放空",
+      "呆"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😐",
+    "description": "放空发呆、还没反应过来"
+  },
+  {
+    "code": "YAWN",
+    "assetId": "yawn",
+    "label": "打哈欠",
+    "aliases": [
+      "打哈欠",
+      "好困"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🥱",
+    "description": "困到忍不住打个大哈欠"
+  },
+  {
+    "code": "PUKE",
+    "assetId": "puke",
+    "label": "呕吐",
+    "aliases": [
+      "吐",
+      "呕吐",
+      "难受"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🤮",
+    "description": "吐槽离谱或身体难受"
+  },
+  {
+    "code": "BETRAYED",
+    "assetId": "betrayed",
+    "label": "绿帽",
+    "aliases": [
+      "绿了",
+      "猜疑",
+      "警惕"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😒",
+    "description": "戴着绿帽一脸警惕怀疑"
+  },
+  {
+    "code": "Sigh",
+    "assetId": "sigh",
+    "label": "叹气",
+    "aliases": [
+      "叹气",
+      "算了"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😮‍💨",
+    "description": "无奈地长叹一口气"
+  },
+  {
+    "code": "TONGUE",
+    "assetId": "tongue",
+    "label": "舔屏",
+    "aliases": [
+      "吐舌",
+      "馋了"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😛",
+    "description": "俏皮吐出小舌头"
+  },
+  {
+    "code": "ThanksFace",
+    "assetId": "thanksface",
+    "label": "多谢",
+    "aliases": [
+      "多谢",
+      "感恩笑"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🙏",
+    "description": "笑眯眯双手合十致谢"
+  },
+  {
+    "code": "SaluteFace",
+    "assetId": "saluteface",
+    "label": "敬礼",
+    "aliases": [
+      "敬礼",
+      "收到敬礼"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🫡",
+    "description": "庄重又亲切地行敬礼"
+  },
+  {
+    "code": "ClownFace",
+    "assetId": "clownface",
+    "label": "小丑",
+    "aliases": [
+      "小丑",
+      "自嘲",
+      "整活"
+    ],
+    "category": "face",
+    "fallbackGlyph": "🤡",
+    "description": "滑稽小丑幽默自嘲"
+  },
+  {
+    "code": "BeamingFace",
+    "assetId": "beamingface",
+    "label": "开心笑",
+    "aliases": [
+      "开心笑",
+      "满面春风"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😁",
+    "description": "元气满满地灿烂大笑"
+  },
+  {
+    "code": "Delighted",
+    "assetId": "delighted",
+    "label": "喜悦",
+    "aliases": [
+      "喜悦",
+      "笑开花"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😊",
+    "description": "发自内心的愉悦微笑"
+  },
+  {
+    "code": "ColdSweat",
+    "assetId": "coldsweat",
+    "label": "冷汗",
+    "aliases": [
+      "冷汗",
+      "尴尬笑",
+      "慌张"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😅",
+    "description": "强颜欢笑捏了一把冷汗"
+  },
+  {
+    "code": "SWEAT",
+    "assetId": "sweat",
+    "label": "汗颜",
+    "aliases": [
+      "汗颜",
+      "擦汗笑"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😅",
+    "description": "感到局促尴尬抹汗"
+  },
+  {
+    "code": "ENOUGH",
+    "assetId": "enough",
+    "label": "够了",
+    "aliases": [
+      "够了",
+      "别说了"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😑",
+    "description": "表示已经够了、别再继续"
+  },
+  {
+    "code": "JOYFUL",
+    "assetId": "joyful",
+    "label": "欢喜",
+    "aliases": [
+      "欢喜",
+      "呵呵"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😄",
+    "description": "心情愉快、开心一笑"
+  },
+  {
+    "code": "ChuckleGrin",
+    "assetId": "tearygrin",
+    "label": "笑哭了",
+    "aliases": [
+      "仰头笑哭",
+      "太好笑了"
+    ],
+    "category": "face",
+    "fallbackGlyph": "😂",
+    "description": "仰头大笑到流眼泪"
+  },
+  {
+    "code": "RoarForYou",
+    "assetId": "tiger",
+    "label": "萌虎打Call",
+    "aliases": [
+      "萌虎打Call",
+      "虎虎生威",
+      "老虎"
+    ],
+    "category": "animal",
+    "fallbackGlyph": "🐯",
+    "description": "加油助威、萌虎打 Call"
+  },
+  {
+    "code": "HUSKY",
+    "assetId": "husky",
+    "label": "二哈",
+    "aliases": [
+      "二哈",
+      "哈士奇"
+    ],
+    "category": "animal",
+    "fallbackGlyph": "🐺",
+    "description": "像二哈一样呆萌逗趣"
+  },
+  {
+    "code": "CALF",
+    "assetId": "calf",
+    "label": "小牛",
+    "aliases": [
+      "小牛",
+      "牛牛",
+      "粉牛"
+    ],
+    "category": "animal",
+    "fallbackGlyph": "🐮",
+    "description": "像小牛一样干劲满满"
+  },
+  {
+    "code": "BULL",
+    "assetId": "bull",
+    "label": "牛气",
+    "aliases": [
+      "牛气冲天",
+      "公牛"
+    ],
+    "category": "animal",
+    "fallbackGlyph": "🐂",
+    "description": "斗志昂扬、非常牛气"
+  },
+  {
+    "code": "BEAR",
+    "assetId": "bear",
+    "label": "小熊",
+    "aliases": [
+      "小熊",
+      "熊熊",
+      "流汗熊"
+    ],
+    "category": "animal",
+    "fallbackGlyph": "🐻",
+    "description": "像小熊一样呆萌可爱"
+  },
+  {
+    "code": "CAT",
+    "assetId": "cat",
+    "label": "猫猫",
+    "aliases": [
+      "猫猫",
+      "小猫",
+      "无语猫"
+    ],
+    "category": "animal",
+    "fallbackGlyph": "🐱",
+    "description": "高冷又可爱的猫猫凝视"
+  },
+  {
+    "code": "MONKEY",
+    "assetId": "monkey",
+    "label": "捂眼猴",
+    "aliases": [
+      "捂眼猴",
+      "非礼勿视",
+      "猴子"
+    ],
+    "category": "animal",
+    "fallbackGlyph": "🙈",
+    "description": "害羞或没眼看而捂住眼睛"
+  },
+  {
+    "code": "JubilantRabbit",
+    "assetId": "rabbit",
+    "label": "兔年欢呼",
+    "aliases": [
+      "欢呼兔",
+      "兔子",
+      "兔兔"
+    ],
+    "category": "animal",
+    "fallbackGlyph": "🐰",
+    "description": "元气小兔挥棒欢呼喝彩"
+  },
+  {
+    "code": "HappyDragon",
+    "assetId": "dragon",
+    "label": "喜龙",
+    "aliases": [
+      "喜龙",
+      "龙头",
+      "龙"
+    ],
+    "category": "animal",
+    "fallbackGlyph": "🐲",
+    "description": "喜庆祥龙带来好运"
+  },
+  {
+    "code": "SNAKE",
+    "assetId": "snake",
+    "label": "小青蛇",
+    "aliases": [
+      "小蛇",
+      "青蛇"
+    ],
+    "category": "animal",
+    "fallbackGlyph": "🐍",
+    "description": "灵动俏皮的小青蛇送祝福"
+  },
+  {
+    "code": "HORSE",
+    "assetId": "horse",
+    "label": "马",
+    "aliases": [
+      "小马",
+      "马到成功"
+    ],
+    "category": "animal",
+    "fallbackGlyph": "🐴",
+    "description": "骏马奔腾、马到成功"
+  },
+  {
+    "code": "SHIBA",
+    "assetId": "shiba",
+    "label": "柴犬",
+    "aliases": [
+      "狗头",
+      "柴犬",
+      "汪"
+    ],
+    "category": "animal",
+    "fallbackGlyph": "🐶",
+    "description": "魔性吐舌小柴犬"
+  },
+  {
+    "code": "PARTY",
+    "assetId": "party",
+    "label": "撒花",
+    "aliases": [
+      "撒花",
+      "庆祝"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🎉",
+    "description": "撒花庆祝喜讯或圆满收官"
+  },
+  {
+    "code": "Trophy",
+    "assetId": "trophy",
+    "label": "奖杯",
+    "aliases": [
+      "奖杯",
+      "冠军"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🏆",
+    "description": "恭喜获奖、成果出众"
+  },
+  {
+    "code": "ROSE",
+    "assetId": "rose",
+    "label": "小红花",
+    "aliases": [
+      "送你小红花",
+      "小红花",
+      "玫瑰"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🌹",
+    "description": "送上小红花表扬鼓励"
+  },
+  {
+    "code": "GIFT",
+    "assetId": "gift",
+    "label": "礼物",
+    "aliases": [
+      "礼物"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🎁",
+    "description": "送上礼物表达惊喜祝福"
+  },
+  {
+    "code": "CAKE",
+    "assetId": "cake",
+    "label": "蛋糕",
+    "aliases": [
+      "蛋糕",
+      "生日"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🎂",
+    "description": "生日快乐或庆祝特别时刻"
+  },
+  {
+    "code": "REDPACKET",
+    "assetId": "redpacket",
+    "label": "红包",
+    "aliases": [
+      "红包"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🧧",
+    "description": "恭喜发财、发红包沾喜气"
+  },
+  {
+    "code": "Coffee",
+    "assetId": "coffee",
+    "label": "咖啡",
+    "aliases": [
+      "咖啡"
+    ],
+    "category": "object",
+    "fallbackGlyph": "☕",
+    "description": "来杯咖啡提提神、稍作歇息"
+  },
+  {
+    "code": "BubbleTea",
+    "assetId": "bubbletea",
+    "label": "奶茶",
+    "aliases": [
+      "奶茶"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🧋",
+    "description": "喝杯奶茶放松或请大家喝一杯"
+  },
+  {
+    "code": "BEER",
+    "assetId": "beer",
+    "label": "啤酒",
+    "aliases": [
+      "啤酒",
+      "干杯"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🍺",
+    "description": "碰杯干杯、庆祝下班"
+  },
+  {
+    "code": "EatingFood",
+    "assetId": "eatingfood",
+    "label": "吃饭",
+    "aliases": [
+      "吃饭",
+      "干饭"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🍜",
+    "description": "正在干饭或用餐中"
+  },
+  {
+    "code": "BOMB",
+    "assetId": "bomb",
+    "label": "炸弹",
+    "aliases": [
+      "炸弹",
+      "爆了"
+    ],
+    "category": "object",
+    "fallbackGlyph": "💣",
+    "description": "调侃踩雷、爆炸或太猛了"
+  },
+  {
+    "code": "HEARTBROKEN",
+    "assetId": "heartbroken",
+    "label": "心碎",
+    "aliases": [
+      "心碎",
+      "裂开"
+    ],
+    "category": "object",
+    "fallbackGlyph": "💔",
+    "description": "感到心碎、扎心或失望"
+  },
+  {
+    "code": "HAMMER",
+    "assetId": "hammer",
+    "label": "敲打",
+    "aliases": [
+      "敲打",
+      "锤子"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🔨",
+    "description": "敲打提醒或开玩笑敲一下"
+  },
+  {
+    "code": "Lemon",
+    "assetId": "lemon",
+    "label": "柠檬",
+    "aliases": [
+      "柠檬",
+      "酸了"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🍋",
+    "description": "羡慕嫉妒、酸成柠檬精"
+  },
+  {
+    "code": "LIPS",
+    "assetId": "lips",
+    "label": "红唇",
+    "aliases": [
+      "红唇",
+      "么么哒嘴"
+    ],
+    "category": "object",
+    "fallbackGlyph": "👄",
+    "description": "送上热辣迷人红唇"
+  },
+  {
+    "code": "CUCUMBER",
+    "assetId": "cucumber",
+    "label": "黄瓜",
+    "aliases": [
+      "吃瓜",
+      "黄瓜",
+      "清脆"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🥒",
+    "description": "前排围观清脆吃瓜"
+  },
+  {
+    "code": "Drumstick",
+    "assetId": "drumstick",
+    "label": "鸡腿",
+    "aliases": [
+      "鸡腿",
+      "加鸡腿"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🍗",
+    "description": "辛苦了，今天加个大鸡腿"
+  },
+  {
+    "code": "Pepper",
+    "assetId": "pepper",
+    "label": "辣椒",
+    "aliases": [
+      "辣椒",
+      "辣到了"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🌶️",
+    "description": "太火辣了、劲爆刺激"
+  },
+  {
+    "code": "CANDIEDHAWS",
+    "assetId": "candiedhaws",
+    "label": "糖葫芦",
+    "aliases": [
+      "糖葫芦",
+      "冰糖葫芦"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🍡",
+    "description": "吃串红彤彤糖葫芦甜甜开心一下"
+  },
+  {
+    "code": "RAINBOWPUKE",
+    "assetId": "rainbow",
+    "label": "彩虹",
+    "aliases": [
+      "彩虹",
+      "彩虹吐",
+      "锦鲤"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🌈",
+    "description": "绽放绚丽彩虹、心情大好"
+  },
+  {
+    "code": "Music",
+    "assetId": "music",
+    "label": "音乐",
+    "aliases": [
+      "音乐",
+      "音符",
+      "唱歌"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🎵",
+    "description": "听歌愉悦、心情节拍轻快"
+  },
+  {
+    "code": "TV",
+    "assetId": "tv",
+    "label": "电视",
+    "aliases": [
+      "电视",
+      "追剧"
+    ],
+    "category": "object",
+    "fallbackGlyph": "📺",
+    "description": "围观精彩大片或直播节目"
+  },
+  {
+    "code": "Movie",
+    "assetId": "movie",
+    "label": "电影",
+    "aliases": [
+      "电影",
+      "开拍",
+      "打板"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🎬",
+    "description": "开机开拍或分享好电影"
+  },
+  {
+    "code": "Pumpkin",
+    "assetId": "pumpkin",
+    "label": "南瓜灯",
+    "aliases": [
+      "南瓜",
+      "万圣节"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🎃",
+    "description": "欢庆趣味南瓜节日氛围"
+  },
+  {
+    "code": "XmasTree",
+    "assetId": "xmastree",
+    "label": "圣诞树",
+    "aliases": [
+      "圣诞树"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🎄",
+    "description": "挂满礼物的节日圣诞树"
+  },
+  {
+    "code": "Snowman",
+    "assetId": "snowman",
+    "label": "雪人",
+    "aliases": [
+      "雪人",
+      "下雪"
+    ],
+    "category": "object",
+    "fallbackGlyph": "⛄",
+    "description": "冬日戴礼帽可爱小雪人"
+  },
+  {
+    "code": "XmasHat",
+    "assetId": "xmashat",
+    "label": "圣诞帽",
+    "aliases": [
+      "圣诞帽"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🎅",
+    "description": "戴上红白圣诞帽欢庆冬日"
+  },
+  {
+    "code": "FIREWORKS",
+    "assetId": "fireworks",
+    "label": "烟花",
+    "aliases": [
+      "烟花",
+      "盛放"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🎆",
+    "description": "绚丽烟花绽放热烈庆祝"
+  },
+  {
+    "code": "FORTUNE",
+    "assetId": "fortune",
+    "label": "发财麻将",
+    "aliases": [
+      "发",
+      "發",
+      "发财了"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🀄",
+    "description": "摸到红发财麻将牌好运挡不住"
+  },
+  {
+    "code": "LUCK",
+    "assetId": "luck",
+    "label": "福字",
+    "aliases": [
+      "福",
+      "福气"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🧧",
+    "description": "红红火火接大福气"
+  },
+  {
+    "code": "FIRECRACKER",
+    "assetId": "firecracker",
+    "label": "鞭炮",
+    "aliases": [
+      "鞭炮",
+      "噼里啪啦"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🧨",
+    "description": "放鞭炮红火庆祝大喜事"
+  },
+  {
+    "code": "StickyRiceBalls",
+    "assetId": "tangyuan",
+    "label": "汤圆",
+    "aliases": [
+      "汤圆",
+      "元宵"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🥣",
+    "description": "节日吃碗热腾腾汤圆团圆美满"
+  },
+  {
+    "code": "Mooncake",
+    "assetId": "mooncake",
+    "label": "月饼",
+    "aliases": [
+      "月饼",
+      "中秋"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🥮",
+    "description": "中秋节送上精致金色月饼"
+  },
+  {
+    "code": "MoonRabbit",
+    "assetId": "moonrabbit",
+    "label": "玉兔赏月",
+    "aliases": [
+      "玉兔",
+      "赏月"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🌕",
+    "description": "玉兔伴圆月送上节日祝福"
+  },
+  {
+    "code": "POOP",
+    "assetId": "poop",
+    "label": "便便",
+    "aliases": [
+      "便便",
+      "翔",
+      "搞笑屎"
+    ],
+    "category": "object",
+    "fallbackGlyph": "💩",
+    "description": "轻松调侃整活或趣味吐槽"
+  },
+  {
+    "code": "18X",
+    "assetId": "eighteenx",
+    "label": "18禁",
+    "aliases": [
+      "18禁",
+      "18X",
+      "少儿不宜"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🔞",
+    "description": "提示敏感或成人向内容注意防护"
+  },
+  {
+    "code": "CLEAVER",
+    "assetId": "cleaver",
+    "label": "菜刀",
+    "aliases": [
+      "菜刀",
+      "警告"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🔪",
+    "description": "开玩笑挥菜刀发出警告"
+  },
+  {
+    "code": "Soccer",
+    "assetId": "soccer",
+    "label": "足球",
+    "aliases": [
+      "足球",
+      "踢球"
+    ],
+    "category": "object",
+    "fallbackGlyph": "⚽",
+    "description": "约场足球或讨论精彩球赛"
+  },
+  {
+    "code": "Basketball",
+    "assetId": "basketball",
+    "label": "篮球",
+    "aliases": [
+      "篮球",
+      "打球"
+    ],
+    "category": "object",
+    "fallbackGlyph": "🏀",
+    "description": "打场篮球或关注体育赛事"
+  },
+  {
+    "code": "Alarm",
+    "assetId": "alarm",
+    "label": "闹钟",
+    "aliases": [
+      "闹钟",
+      "提醒"
+    ],
+    "category": "status",
+    "fallbackGlyph": "⏰",
+    "description": "闹钟提醒、注意时间或紧急事项"
+  },
+  {
+    "code": "Loudspeaker",
+    "assetId": "loudspeaker",
+    "label": "通知",
+    "aliases": [
+      "喇叭",
+      "广播"
+    ],
+    "category": "status",
+    "fallbackGlyph": "📢",
+    "description": "发布公告或重要通知广播"
+  },
+  {
+    "code": "GeneralDoNotDisturb",
+    "assetId": "dnd",
+    "label": "勿扰",
+    "aliases": [
+      "请勿打扰",
+      "勿扰"
+    ],
+    "category": "status",
+    "fallbackGlyph": "⛔",
+    "description": "正在忙碌或开启勿扰模式"
+  },
+  {
+    "code": "GeneralWorkFromHome",
+    "assetId": "wfh",
+    "label": "居家办公",
+    "aliases": [
+      "居家办公",
+      "远程办公"
+    ],
+    "category": "status",
+    "fallbackGlyph": "🏠",
+    "description": "居家办公或远程协作状态"
+  },
+  {
+    "code": "Status_PrivateMessage",
+    "assetId": "privatemessage",
+    "label": "请私聊",
+    "aliases": [
+      "私聊",
+      "小窗",
+      "DM"
+    ],
+    "category": "status",
+    "fallbackGlyph": "💬",
+    "description": "建议小窗或私聊深入沟通"
+  },
+  {
+    "code": "GeneralInMeetingBusy",
+    "assetId": "inmeeting",
+    "label": "开会中",
+    "aliases": [
+      "开会中",
+      "日程"
+    ],
+    "category": "status",
+    "fallbackGlyph": "📅",
+    "description": "正在开会中、稍后查看消息"
+  },
+  {
+    "code": "StatusReading",
+    "assetId": "reading",
+    "label": "看书中",
+    "aliases": [
+      "阅读中",
+      "看书",
+      "查资料"
+    ],
+    "category": "status",
+    "fallbackGlyph": "📖",
+    "description": "正在专注阅读文档或资料"
+  },
+  {
+    "code": "StatusInFlight",
+    "assetId": "inflight",
+    "label": "飞行中",
+    "aliases": [
+      "飞行中",
+      "坐飞机"
+    ],
+    "category": "status",
+    "fallbackGlyph": "✈️",
+    "description": "正在乘机出行、暂难及时回复"
+  },
+  {
+    "code": "GeneralBusinessTrip",
+    "assetId": "businesstrip",
+    "label": "出差中",
+    "aliases": [
+      "出差中",
+      "出差"
+    ],
+    "category": "status",
+    "fallbackGlyph": "🧳",
+    "description": "正在出差行程中"
+  },
+  {
+    "code": "StatusEnjoyLife",
+    "assetId": "enjoylife",
+    "label": "度假中",
+    "aliases": [
+      "享受生活",
+      "度假",
+      "沙滩"
+    ],
+    "category": "status",
+    "fallbackGlyph": "🏖️",
+    "description": "休闲度假中、享受美好生活"
+  },
+  {
+    "code": "GeneralTravellingCar",
+    "assetId": "car",
+    "label": "开车中",
+    "aliases": [
+      "在路上",
+      "开车",
+      "打车"
+    ],
+    "category": "status",
+    "fallbackGlyph": "🚗",
+    "description": "正在乘车赶路途中"
+  },
+  {
+    "code": "StatusBus",
+    "assetId": "bus",
+    "label": "通勤中",
+    "aliases": [
+      "通勤中",
+      "公交",
+      "班车"
+    ],
+    "category": "status",
+    "fallbackGlyph": "🚌",
+    "description": "正在通勤路上"
+  },
+  {
+    "code": "GeneralSun",
+    "assetId": "sun",
+    "label": "阳光灿烂",
+    "aliases": [
+      "晴天",
+      "好天气",
+      "太阳"
+    ],
+    "category": "status",
+    "fallbackGlyph": "☀️",
+    "description": "心情晴朗、阳光灿烂"
+  },
+  {
+    "code": "GeneralMoonRest",
+    "assetId": "moonrest",
+    "label": "休息中",
+    "aliases": [
+      "休息中",
+      "晚安月亮",
+      "下班啦"
+    ],
+    "category": "status",
+    "fallbackGlyph": "🌙",
+    "description": "夜深了、正在休息中"
+  }
+]

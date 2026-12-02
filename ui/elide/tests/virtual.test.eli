@@ -1,0 +1,44 @@
+(module hacos.elide.tests.virtual
+  (import "elide/core" signal create-root)
+  (import "elide/virtual" create-virtualizer VirtualList)
+
+  (defun run-tests (t-ctx)
+    (let ((test (get t-ctx :test))
+          (assert-true (get t-ctx :assertTrue))
+          (assert-eq (get t-ctx :assertEq)))
+
+      (funcall test "elide/virtual windows 20000 items with O(log n) offsets and dynamic measure" (lambda ()
+        (create-root (lambda ()
+          (let* ((virt (create-virtualizer (js-object :count 20000 :estimateSize 40 :viewportHeight 400 :overscan 2)))
+                 (r0 (funcall (get virt :visibleRange))))
+            (funcall assert-eq (funcall (get virt :totalHeight)) 800000 "total height 20000 * 40")
+            (funcall assert-eq (get r0 :start) 0 "starts at 0")
+            (funcall assert-true (<= (js-length (get r0 :indices)) 20) "renders bounded slice at top")
+            (js-call virt :measureItem 5 120)
+            (funcall assert-eq (funcall (get virt :totalHeight)) 800080 "measureItem updates totalHeight (+80)")
+            (js-call virt :scrollToIndex 10000)
+            (let ((r1 (funcall (get virt :visibleRange))))
+              (funcall assert-true (>= (get r1 :start) 9995) "scrolls near index 10000")
+              (funcall assert-true (<= (js-length (get r1 :indices)) 20) "bounded slice after jump")))))))
+
+      (funcall test "elide/virtual VirtualList mounts <= 30 DOM rows for 20000 items" (lambda ()
+        (create-root (lambda ()
+          (let* ((items (js-call (Array/from (js-object :length 20000)) :map (lambda (_v idx) (str "row-" idx))))
+                 (list-pair (signal items))
+                 (list-get (aref list-pair 0))
+                 (el (VirtualList (js-object
+                                    :items list-get
+                                    :estimateSize 36
+                                    :viewportHeight 360
+                                    :overscan 3
+                                    :renderItem (lambda (item idx)
+                                                  (let ((row (js-call globalThis/document :createElement "div")))
+                                                    (js-call row :setAttribute "data-idx" (str idx))
+                                                    (put row :textContent item)
+                                                    row)))))
+                 (rows (js-call el :querySelectorAll "[data-idx]")))
+            (funcall assert-true (> (get rows :length) 5) "renders visible rows")
+            (funcall assert-true (<= (get rows :length) 30) "caps DOM rows <= 30 for 20k items"))))))))
+
+  (defconst runTests run-tests)
+  (export run-tests runTests))

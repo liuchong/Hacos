@@ -1,0 +1,27 @@
+[package]
+name = "channel-wechat"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+agent-protocol = { path = "../../runtime/agent-protocol" }
+async-trait.workspace = true
+hex.workspace = true
+job-queue = { path = "../../server/job-queue" }
+llm-gateway = { path = "../../runtime/llm-gateway" }
+regex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+thiserror.workspace = true
+tool-runtime = { path = "../../runtime/tool-runtime" }
+url.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+tokio.workspace = true

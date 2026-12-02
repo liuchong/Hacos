@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="128" viewBox="0 0 420 128" fill="none">
+  <defs>
+    <linearGradient id="ringGrad" x1="100" y1="100" x2="412" y2="412" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#818CF8"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(8, 0) scale(0.25)">
+    <circle cx="256" cy="256" r="158" stroke="url(#ringGrad)" stroke-width="24" stroke-dasharray="222 26" stroke-dashoffset="13"/>
+    <circle cx="256" cy="98" r="12" fill="#38BDF8"/>
+    <circle cx="256" cy="414" r="12" fill="#818CF8"/>
+    <path d="M174 172V340" stroke="#F8FAFC" stroke-width="32" stroke-linecap="round"/>
+    <path d="M338 172V340" stroke="#F8FAFC" stroke-width="32" stroke-linecap="round"/>
+    <path d="M174 306L256 172L338 306" stroke="#F8FAFC" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M198 276H314" stroke="#38BDF8" stroke-width="22" stroke-linecap="round"/>
+    <circle cx="256" cy="222" r="13" fill="#38BDF8"/>
+  </g>
+  <line x1="138" y1="28" x2="138" y2="100" stroke="#38BDF8" stroke-width="2.5" stroke-linecap="round"/>
+  <text x="164" y="88" fill="#F8FAFC" font-family="'SF Pro Display', 'Inter', sans-serif" font-size="74" font-weight="700" letter-spacing="-2.2">Hacos</text>
+</svg>

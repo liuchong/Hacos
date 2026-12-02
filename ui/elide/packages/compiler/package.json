@@ -1,0 +1,14 @@
+{
+  "name": "@elide/compiler",
+  "private": true,
+  "version": "0.0.1",
+  "description": "S-expression-safe .elx mixed-template compiler with static template hoisting, lazy prop getters, diagnostics, and Source Map v3.",
+  "license": "0PL-1.0",
+  "type": "module",
+  "dependencies": {
+    "eliscript": "0.1.4"
+  },
+  "exports": {
+    ".": "./dist/index.mjs"
+  }
+}

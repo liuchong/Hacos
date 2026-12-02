@@ -1,0 +1,53 @@
+{
+  "name": "elide",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Eliscript-native fine-grained DOM UI framework, router, virtual list, accessible overlays and .elx mixed-template compiler.",
+  "license": "0PL-1.0",
+  "type": "module",
+  "files": [
+    "LICENSE",
+    "README.md",
+    "packages/core/dist",
+    "packages/core/src",
+    "packages/dom/dist",
+    "packages/dom/src",
+    "packages/compiler/dist",
+    "packages/compiler/src",
+    "packages/router/dist",
+    "packages/router/src",
+    "packages/virtual/dist",
+    "packages/virtual/src",
+    "packages/overlay/dist",
+    "packages/overlay/src"
+  ],
+  "exports": {
+    ".": "./packages/dom/dist/index.mjs",
+    "./package.json": "./package.json",
+    "./core": "./packages/core/dist/index.mjs",
+    "./dom": "./packages/dom/dist/index.mjs",
+    "./compiler": "./packages/compiler/dist/index.mjs",
+    "./router": "./packages/router/dist/index.mjs",
+    "./virtual": "./packages/virtual/dist/index.mjs",
+    "./overlay": "./packages/overlay/dist/index.mjs",
+    "./core/src": "./packages/core/src/index.eli",
+    "./dom/src": "./packages/dom/src/index.eli",
+    "./compiler/src": "./packages/compiler/src/index.eli",
+    "./router/src": "./packages/router/src/index.eli",
+    "./virtual/src": "./packages/virtual/src/index.eli",
+    "./overlay/src": "./packages/overlay/src/index.eli"
+  },
+  "scripts": {
+    "build": "bun ../run.mjs ../build/elide-build.eli",
+    "prepack": "bun run build",
+    "test": "bun run build && bun ../run.mjs ../build/test-runner.eli ./tests",
+    "lint": "bun ../run.mjs ../build/lint-elx.eli"
+  },
+  "dependencies": {
+    "eliscript": "0.1.4"
+  },
+  "devDependencies": {
+    "@happy-dom/global-registrator": "20.0.11",
+    "happy-dom": "20.11.1"
+  }
+}

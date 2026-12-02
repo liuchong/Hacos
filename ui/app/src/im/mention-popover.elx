@@ -1,0 +1,143 @@
+(module hacos.app.im.mention_popover
+  (import "elide/dom" Show For)
+
+  (defvar RE_ASCII_WORD (new globalThis/RegExp "[A-Za-z0-9_]"))
+  (defvar RE_WS (new globalThis/RegExp "[\\s\\r\\n]"))
+
+  (defun call-opt0 (fn)
+    (when (= (value-type fn) "function")
+      (funcall fn)))
+
+  (defun call-opt1 (fn arg)
+    (when (= (value-type fn) "function")
+      (funcall fn arg)))
+
+  (defun detect-active-mention-query (text caret)
+    (when (and (= (value-type text) "string") (> (js-length text) 0) (> caret 0) (<= caret (js-length text)))
+      (let* ((before-caret (js-call text :slice 0 caret))
+             (at-index (js-call before-caret :lastIndexOf "@")))
+        (when (not (= at-index -1))
+          (let ((blocked false))
+            (when (> at-index 0)
+              (let ((prev (aref before-caret (- at-index 1))))
+                (when (and prev (js-call RE_ASCII_WORD :test prev))
+                  (setq blocked t))))
+            (when (not blocked)
+              (let ((query (js-call before-caret :slice (+ at-index 1))))
+                (unless (js-call RE_WS :test query)
+                  (js-object :triggerStart at-index :query query)))))))))
+
+  (defun insert-mention-into-text (text trigger-start caret member)
+    (let* ((len (js-length text))
+           (safe-start (Math/max 0 (Math/min trigger-start len)))
+           (safe-caret (Math/max safe-start (Math/min caret len)))
+           (token (str "@" (get member :displayName) " "))
+           (next-text (str (js-call text :slice 0 safe-start) token (js-call text :slice safe-caret)))
+           (next-caret (+ safe-start (js-length token))))
+      (js-object
+        :nextText next-text
+        :nextCaret next-caret
+        :target (js-object
+                  :kind (get member :kind)
+                  :userId (get member :userId)
+                  :displayName (get member :displayName)))))
+
+  (defun filter-conversation-members (members query)
+    (let* ((list (or members (js-array)))
+           (q (js-call (js-call (str (or query "")) :trim) :toLowerCase))
+           (filtered (if (> (js-length q) 0)
+                       (js-call list :filter
+                         (lambda (m)
+                           (if (= (get m :kind) "all")
+                             (or (js-call "所有人" :includes q)
+                                 (js-call "all" :includes q)
+                                 (js-call "全体" :includes q))
+                             (let ((sub (get m :subtitle)))
+                               (or (js-call (js-call (str (or (get m :displayName) "")) :toLowerCase) :includes q)
+                                   (js-call (js-call (str (or (get m :userId) "")) :toLowerCase) :includes q)
+                                   (and sub (js-call (js-call (str sub) :toLowerCase) :includes q)))))))
+                       (js-call list :slice))))
+      (js-call filtered :sort
+        (lambda (a b)
+          (if (and (= (get a :kind) "all") (not (= (get b :kind) "all")))
+            -1
+            (if (and (not (= (get a :kind) "all")) (= (get b :kind) "all")) 1 0))))))
+
+  (defun member-badge-label (kind)
+    (cond
+      ((= kind "bot") "机器人")
+      ((= kind "agent") "智能体")
+      (t nil)))
+
+  (defun member-initial (name)
+    (let ((trimmed (js-call (str (or name "")) :trim)))
+      (if (= (js-length trimmed) 0) "?" (js-call (js-call trimmed :slice 0 1) :toUpperCase))))
+
+  (defun ImMentionPopoverElx (props)
+    (let* ((is-open (lambda () (not (not (get props :open)))))
+           (members (lambda () (or (get props :members) (js-array))))
+           (loading (lambda () (not (not (get props :loading)))))
+           (active-idx (lambda () (or (get props :activeIndex) 0)))
+           (prefix (lambda () (or (get props :testIdPrefix) "im-mention"))))
+      <Show when={(funcall is-open)}>
+        <div
+          data-testid={(str (funcall prefix) "-popover")}
+          role="listbox"
+          aria-label="选择提及成员"
+          class="hacos-im-mention-popover"
+        >
+          <Show when={(and (funcall loading) (= (js-length (funcall members)) 0))}>
+            <div class="px-2.5 py-2 text-xs opacity-70">正在加载成员...</div>
+          </Show>
+          <Show when={(or (not (funcall loading)) (> (js-length (funcall members)) 0))}>
+            <div class="contents">
+              <Show when={(= (js-length (funcall members)) 0)}>
+                <div class="flex items-center justify-between px-2.5 py-2 text-xs opacity-70">
+                  <span>未找到匹配成员</span>
+                  <button
+                    type="button"
+                    onClick={(lambda (_ev) (call-opt0 (get props :onClose)))}
+                    class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+                  >关闭</button>
+                </div>
+              </Show>
+              <Show when={(> (js-length (funcall members)) 0)}>
+                <For each={(funcall members)} key={(lambda (m i) (or (get m :userId) (str i)))}>
+                  {(lambda (member idx)
+                    (let* ((is-active (lambda () (= (funcall idx) (funcall active-idx))))
+                           (kind (lambda () (get (member) :kind)))
+                           (badge (lambda () (member-badge-label (funcall kind)))))
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={(if (funcall is-active) "true" "false")}
+                        data-testid={(str (funcall prefix) "-option-" (get (member) :userId))}
+                        onMouseEnter={(lambda (_ev) (call-opt1 (get props :onHoverIndex) (funcall idx)))}
+                        onMouseDown={(lambda (ev)
+                                       (js-call ev :preventDefault)
+                                       (call-opt1 (get props :onSelect) (member)))}
+                        class={(if (funcall is-active) "hacos-im-mention-option active" "hacos-im-mention-option")}
+                      >
+                        <span class="hacos-im-avatar-pill">
+                          {(if (= (funcall kind) "all") "@" (member-initial (get (member) :displayName)))}
+                        </span>
+                        <div class="min-w-0 flex-1">
+                          <div class="flex items-center gap-1.5">
+                            <span class="truncate text-xs font-medium">{(or (get (member) :displayName) "")}</span>
+                            <Show when={(not (nullish? (funcall badge)))}>
+                              <span class="hacos-badge">{(or (funcall badge) "")}</span>
+                            </Show>
+                          </div>
+                          <Show when={(get (member) :subtitle)}>
+                            <div class="truncate text-[10.5px] opacity-70">{(get (member) :subtitle)}</div>
+                          </Show>
+                        </div>
+                      </button>))}
+                </For>
+              </Show>
+            </div>
+          </Show>
+        </div>
+      </Show>))
+
+  (export detect-active-mention-query insert-mention-into-text filter-conversation-members ImMentionPopoverElx))

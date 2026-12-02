@@ -1,0 +1,46 @@
+(module hacos.app.tests.workspaces
+  (import "elide/dom" mount)
+  (import "../src/store.eli" create-workspace-store)
+  (import "../src/new-session/new-session.elx" NewSessionView)
+  (import "../src/workspaces/workspaces.elx" WorkspacesView)
+
+  (defun make-container ()
+    (let ((el (js-call globalThis/document :createElement "div")))
+      (js-call (get globalThis/document :body) :appendChild el)
+      el))
+
+  (defun cleanup (handle el)
+    (when (and handle (= (value-type (get handle :dispose)) "function"))
+      (js-call handle :dispose))
+    (when (and el (= (value-type (get el :remove)) "function"))
+      (js-call el :remove)))
+
+  (defun runTests (ctx)
+    (let ((test-fn (get ctx :test))
+          (assert-true (get ctx :assertTrue))
+          (assert-eq (get ctx :assertEq)))
+
+      (funcall test-fn "ui/app supports both Git worktree repos and plain non-Git office folders" (lambda ()
+        (let* ((el (make-container))
+               (store (create-workspace-store (js-object :workspaces (js-array))))
+               (handle (mount
+                         (lambda ()
+                           (let ((box (js-call globalThis/document :createElement "div")))
+                             (js-call box :appendChild (NewSessionView (js-object :store store)))
+                             (js-call box :appendChild (WorkspacesView (js-object :store store)))
+                             box))
+                         el)))
+          ;; Create Git repo with worktree
+          (js-call (js-call el :querySelector "[data-ws-kind=\"git\"]") :click)
+          (js-call (js-call el :querySelector "[data-action=\"create-workspace-session\"]") :click)
+          ;; Create Plain non-Git office folder
+          (js-call (js-call el :querySelector "[data-ws-kind=\"plain\"]") :click)
+          (js-call (js-call el :querySelector "[data-action=\"create-workspace-session\"]") :click)
+          (let ((list (funcall (get store :workspaces))))
+            (funcall assert-eq (js-length list) 2 "created 2 workspaces")
+            (funcall assert-eq (get (aref list 0) :kind) "git" "first is git")
+            (funcall assert-eq (get (aref list 1) :kind) "plain" "second is plain office folder"))
+          (funcall assert-true (not (nullish? (js-call el :querySelector "[data-workspace-kind=\"plain\"]"))) "plain folder rendered in WorkspacesView")
+          (cleanup handle el))))))
+
+  (export runTests))

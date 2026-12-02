@@ -1,0 +1,109 @@
+(module hacos.bridge.tests.bridge
+  (import "../index.eli"
+    SCHEMA_DIGEST ROUTES
+    create-transport create-hacos-client
+    parse-sse-chunk create-sse-client
+    create-ws-client
+    create-uds-bridge
+    create-history)
+
+  (defun run-tests (t-ctx)
+    (let ((test (get t-ctx :test))
+          (assert-true (get t-ctx :assertTrue))
+          (assert-eq (get t-ctx :assertEq)))
+
+      (funcall test "ui/bridge routes desktop __HACOS_BRIDGE__ and HTTP fetch uniformly" (async ()
+        (let* ((desktop-calls (js-array))
+               (http-calls (js-array))
+               (desktop-client (create-hacos-client
+                                 (js-object
+                                   :desktopBridge (js-object
+                                                    :invoke (async (req)
+                                                              (js-call desktop-calls :push req)
+                                                              (js-object :status "ok"))))))
+               (http-client (create-hacos-client
+                              (js-object
+                                :baseUrl "http://127.0.0.1:4096"
+                                :fetchImpl (async (url init)
+                                             (js-call http-calls :push (js-object :url url :method (get init :method)))
+                                             (js-object
+                                               :ok t
+                                               :status 200
+                                               :text (async () (JSON/stringify (js-object :id "ses_1")))))))))
+          (funcall assert-eq (get (get desktop-client :transport) :mode) "desktop" "detects desktop mode")
+          (funcall assert-eq (get (get http-client :transport) :mode) "http" "detects http mode")
+          (let ((h (await (js-call desktop-client :health)))
+                (s (await (js-call http-client :createSession (js-object :title "hi")))))
+            (funcall assert-eq (get h :status) "ok" "desktop health payload")
+            (funcall assert-eq (get (aref desktop-calls 0) :path) "/health" "generated /health route")
+            (funcall assert-eq (get s :id) "ses_1" "http session result")
+            (funcall assert-eq (get (aref http-calls 0) :url) "http://127.0.0.1:4096/api/v1/sessions" "generated HTTP URL")
+            (funcall assert-true (> (js-length SCHEMA_DIGEST) 8) "schema digest populated")
+            (funcall assert-eq (get (get ROUTES :events_stream) :path) "/api/v1/events" "generated events route")))))
+
+      (funcall test "ui/bridge UDS IPC routes all 5 socket channels" (async ()
+        (let* ((uds-log (js-array))
+               (bridge (create-uds-bridge
+                         (js-object
+                           :desktopBridge (js-object
+                                            :udsCall (async (ch m payload)
+                                                       (js-call uds-log :push (js-object :ch ch :m m :payload payload))
+                                                       (js-object :ok t :channel ch)))))))
+          (await (js-call bridge :control "ping" (js-object)))
+          (await (js-call bridge :im "send" (js-object :text "hello")))
+          (await (js-call bridge :browser "open" (js-object :url "https://example.org")))
+          (await (js-call bridge :room "join" (js-object :room "r1")))
+          (await (js-call bridge :model "list" (js-object)))
+          (funcall assert-eq (js-length uds-log) 5 "5 UDS channels invoked")
+          (funcall assert-eq (get (aref uds-log 1) :ch) "im" "im channel routed")
+          (funcall assert-eq (get (aref uds-log 4) :ch) "model" "model channel routed"))))
+
+      (funcall test "ui/bridge SSE parser & client resume lastSeq and parse WorkspaceEvent" (async ()
+        (let* ((frames (parse-sse-chunk "id: 7\nevent: workspace\ndata: {\"seq\":7,\"ts_ms\":10,\"session_id\":\"s1\",\"kind\":\"session.delta\",\"payload\":{\"text\":\"ok\"}}\n\n"))
+               (seen (js-array))
+               (seen-headers (js-array))
+               (sse (create-sse-client
+                      (js-object
+                        :url "http://127.0.0.1:4096/api/v1/events"
+                        :lastSeq 6
+                        :onEvent (lambda (ev) (js-call seen :push ev))
+                        :fetchImpl (async (_url init)
+                                     (js-call seen-headers :push (get (get init :headers) "last-event-id"))
+                                     (js-object
+                                       :ok t
+                                       :status 200
+                                       :text (async () "id: 7\ndata: {\"seq\":7,\"ts_ms\":10,\"session_id\":\"s1\",\"kind\":\"session.delta\",\"payload\":{\"ok\":true}}\n\n")))))))
+          (funcall assert-eq (js-length frames) 1 "1 SSE frame parsed")
+          (js-call sse :start)
+          (await (new globalThis/Promise (lambda (resolve) (globalThis/setTimeout resolve 20))))
+          (js-call sse :stop)
+          (funcall assert-eq (aref seen-headers 0) "6" "resumes from last-event-id=6")
+          (funcall assert-eq (js-call sse :lastSeq) 7 "advances lastSeq to 7")
+          (funcall assert-eq (get (aref seen 0) :kind) "session.delta" "parses workspace event kind"))))
+
+      (funcall test "ui/bridge WS queues while connecting and History undo/redo works" (lambda ()
+        (let* ((sent (js-array))
+               (last-ws undefined)
+               (MockWs (js* "(function(sent, setRef) { return function(url) { this.url = url; this.readyState = 0; this.send = function(m) { sent.push(m); }; this.close = function() { this.readyState = 3; }; setRef(this); }; })"))
+               (ctor (funcall MockWs sent (lambda (w) (setq last-ws w))))
+               (ws (create-ws-client (js-object :url "ws://localhost/pty" :WebSocketCtor ctor)))
+               (hist (create-history "v0" (js-object :maxDepth 10))))
+          (js-call ws :connect)
+          (js-call ws :send (js-object :op "input" :data "ls\n"))
+          (funcall assert-eq (js-call ws :pendingCount) 1 "queued while connecting")
+          (put last-ws :readyState 1)
+          (funcall (get last-ws :onopen))
+          (funcall assert-eq (js-length sent) 1 "flushes queued payload on open")
+          (js-call ws :close)
+
+          (js-call hist :push "v1")
+          (js-call hist :push "v2")
+          (funcall assert-eq (funcall (get hist :current)) "v2" "current v2")
+          (funcall assert-true (funcall (get hist :canUndo)) "canUndo true")
+          (js-call hist :undo)
+          (funcall assert-eq (funcall (get hist :current)) "v1" "undo to v1")
+          (js-call hist :redo)
+          (funcall assert-eq (funcall (get hist :current)) "v2" "redo to v2"))))))
+
+  (defconst runTests run-tests)
+  (export run-tests runTests))

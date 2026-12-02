@@ -1,0 +1,380 @@
+(module hacos.app.rooms.drawer
+  (import "elide/core" signal effect)
+  (import "elide/dom" Show For)
+
+  (defun call-opt0 (fn)
+    (when (= (value-type fn) "function")
+      (funcall fn)))
+
+  (defun format-error (err)
+    (if (and (not (nullish? err)) (get err :message))
+      (get err :message)
+      (str err)))
+
+  (defun avatar-initial (name)
+    (let ((trimmed (js-call (str (or name "")) :trim)))
+      (if (= (js-length trimmed) 0)
+        "?"
+        (js-call (or (aref (Array/from trimmed) 0) "?") :toUpperCase))))
+
+  (defun clone-with-dir (obj key val)
+    (let ((next (Object/assign (js-object) (or obj (js-object)))))
+      (Reflect/set next key val)
+      next))
+
+  (defun drawer-save-auth (room-id local-auth set-local-auth saving set-saving patch save-fn)
+    (let ((cur (funcall local-auth)))
+      (when (and cur (not (funcall saving)) (= (value-type save-fn) "function"))
+        (funcall set-saving t)
+        (let* ((next-dirs (or (get patch :projectDirs) (get cur :projectDirs) (js-object)))
+               (next-mode (or (get patch :authMode) (get cur :authMode) "scoped"))
+               (inherited (or (get cur :inheritedProjects) (js-object)))
+               (auth-projects (if (= next-mode "inherit_local")
+                                (Object/keys (Object/assign (js-object) inherited next-dirs))
+                                (Object/keys next-dirs)))
+               (payload (js-object
+                          :authMode next-mode
+                          :remoteRead (or (get patch :remoteRead) (get cur :remoteRead) "allow")
+                          :remoteWrite (or (get patch :remoteWrite) (get cur :remoteWrite) "ask")
+                          :projectDirs next-dirs
+                          :authorizedProjects auth-projects)))
+          (js-call
+            (js-call (Promise/resolve (funcall save-fn room-id payload))
+                     :then (lambda (updated)
+                             (when updated
+                               (funcall set-local-auth updated))))
+            :finally (lambda () (funcall set-saving false)))))))
+
+  (defun RoomDrawerElx (props)
+    (let* ((room (lambda () (or (get props :room) (js-object))))
+           (room-id (lambda () (or (get (funcall room) :room_id) "")))
+           (my-open-id (lambda () (get props :myOpenId)))
+           (is-owner (lambda () (= (get (funcall room) :my_role) "owner")))
+           (q-pair (signal ""))
+           (invite-query (aref q-pair 0))
+           (set-invite-query (aref q-pair 1))
+           (cand-pair (signal (js-array)))
+           (candidates (aref cand-pair 0))
+           (set-candidates (aref cand-pair 1))
+           (status-pair (signal nil))
+           (invite-status (aref status-pair 0))
+           (set-invite-status (aref status-pair 1))
+           (auth-pair (signal nil))
+           (local-auth (aref auth-pair 0))
+           (set-local-auth (aref auth-pair 1))
+           (saving-pair (signal false))
+           (saving-auth (aref saving-pair 0))
+           (set-saving-auth (aref saving-pair 1))
+           (patch-pair (signal false))
+           (patch-busy (aref patch-pair 0))
+           (set-patch-busy (aref patch-pair 1))
+           (pk-pair (signal ""))
+           (new-project-key (aref pk-pair 0))
+           (set-new-project-key (aref pk-pair 1))
+           (pd-pair (signal ""))
+           (new-project-dir (aref pd-pair 0))
+           (set-new-project-dir (aref pd-pair 1)))
+
+      (effect
+        (lambda ()
+          (let ((rid (funcall room-id))
+                (load-fn (get props :onLoadLocalAuth)))
+            (when (and (> (js-length rid) 0) (= (value-type load-fn) "function"))
+              (js-call
+                (Promise/resolve (funcall load-fn rid))
+                :then (lambda (cfg) (funcall set-local-auth cfg)))))))
+
+      (effect
+        (lambda ()
+          (let ((q (funcall invite-query))
+                (search-fn (get props :onSearchUsers)))
+            (when (and (funcall is-owner) (= (value-type search-fn) "function"))
+              (js-call
+                (Promise/resolve (funcall search-fn q))
+                :then (lambda (list) (funcall set-candidates (or list (js-array)))))))))
+
+      (let ((members (lambda () (or (get (funcall room) :members) (js-array))))
+            (nodes (lambda () (or (get (funcall room) :nodes) (js-array))))
+            (projects (lambda () (or (get (funcall room) :projects) (js-array))))
+            (artifacts (lambda () (js-call (or (get (funcall room) :artifacts) (js-array)) :slice 0 5))))
+        <aside
+          data-testid="room-drawer"
+          class="flex h-full w-[330px] shrink-0 flex-col border-l border-v2-border-border-muted bg-v2-background-bg-base text-[12px] text-v2-text-text-base"
+        >
+          <div class="flex h-11 shrink-0 items-center justify-between border-b border-v2-border-border-muted px-3">
+            <span class="font-semibold text-v2-text-text-base">协作信息与授权</span>
+            <button
+              type="button"
+              data-testid="room-drawer-close"
+              onClick={(lambda (_ev) (call-opt0 (get props :onClose)))}
+              class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+            >收起</button>
+          </div>
+
+          <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
+            <section>
+              <div class="mb-2 flex items-center justify-between">
+                <span class="font-medium text-v2-text-text-base">成员与在线设备</span>
+                <span class="text-[11px] text-v2-text-text-muted">
+                  {(str (js-length (funcall nodes)) " 台在线")}
+                </span>
+              </div>
+              <div class="space-y-2">
+                <For each={(funcall members)} key={(lambda (mem _i) (get mem :open_id))}>
+                  {(lambda (mem _i)
+                    (let* ((mem-nodes (lambda ()
+                                        (js-call (funcall nodes) :filter (lambda (nd) (= (get nd :open_id) (get (mem) :open_id))))))
+                           (av-url (lambda () (or (get (mem) :avatar_url) "")))
+                           (has-av (lambda () (> (js-length (funcall av-url)) 0))))
+                      <div class="hacos-card p-2">
+                        <div class="flex items-center justify-between gap-2">
+                          <div class="flex min-w-0 items-center gap-2">
+                            <Show when={(funcall has-av)}>
+                              <img
+                                src={(funcall av-url)}
+                                alt={(or (get (mem) :display_name) "")}
+                                class="size-[22px] shrink-0 rounded-full object-cover"
+                              />
+                            </Show>
+                            <Show when={(not (funcall has-av))}>
+                              <span class="hacos-badge hacos-badge-accent">
+                                {(avatar-initial (get (mem) :display_name))}
+                              </span>
+                            </Show>
+                            <span class="truncate font-medium">{(or (get (mem) :display_name) "")}</span>
+                            <Show when={(= (get (mem) :role) "owner")}>
+                              <span class="hacos-badge hacos-badge-accent">发起人</span>
+                            </Show>
+                          </div>
+                          <Show when={(and (funcall is-owner)
+                                           (not (= (get (mem) :role) "owner"))
+                                           (not (= (get (mem) :open_id) (funcall my-open-id))))}>
+                            <button
+                              type="button"
+                              onClick={(lambda (_ev)
+                                         (let ((rm-fn (get props :onRemoveMember)))
+                                           (when (= (value-type rm-fn) "function")
+                                             (funcall rm-fn (funcall room-id) (get (mem) :open_id)))))}
+                              class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+                            >移除</button>
+                          </Show>
+                        </div>
+                        <div class="mt-1 text-[10px] opacity-75">
+                          {(str (if (= (get (mem) :auth_mode) "inherit_local") "继承本机授权" "独立目录授权")
+                                " · 只读:"
+                                (or (get (mem) :remote_read) "allow")
+                                " / 写入:"
+                                (or (get (mem) :remote_write) "ask"))}
+                        </div>
+                        <Show when={(= (js-length (funcall mem-nodes)) 0)}>
+                          <div class="mt-1 text-[10px] opacity-60">设备离线</div>
+                        </Show>
+                        <Show when={(> (js-length (funcall mem-nodes)) 0)}>
+                          <div>
+                            <For each={(funcall mem-nodes)} key={(lambda (nd _i) (get nd :node_id))}>
+                              {(lambda (nd _i)
+                                <div class="mt-1 rounded-lg bg-v2-background-bg-layer-02 px-2 py-1 text-[10px]">
+                                  <div class="flex items-center justify-between gap-1">
+                                    <span class="truncate">
+                                      {(str (or (get (nd) :display_name) "") " (" (or (get (nd) :os) "") ")")}
+                                    </span>
+                                    <span class="opacity-75">
+                                      {(if (get (nd) :busy) "执行中" "空闲")}
+                                    </span>
+                                  </div>
+                                </div>)}
+                            </For>
+                          </div>
+                        </Show>
+                      </div>))}
+                </For>
+              </div>
+            </section>
+
+            <Show when={(funcall is-owner)}>
+              <section class="hacos-card p-2.5">
+                <div class="mb-2 flex items-center justify-between">
+                  <span class="font-medium">邀请成员（仅发起人可邀）</span>
+                  <button
+                    type="button"
+                    data-testid="room-send-im-invite-btn"
+                    onClick={(lambda (_ev)
+                               (let ((send-fn (get props :onSendImInviteCard)))
+                                 (when (= (value-type send-fn) "function")
+                                   (funcall set-invite-status nil)
+                                   (js-call
+                                     (Promise/resolve (funcall send-fn))
+                                     :then (lambda (msg) (when msg (funcall set-invite-status msg)))
+                                     :catch (lambda (err) (funcall set-invite-status (format-error err)))))))}
+                    class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+                  >发 IM 邀请卡片</button>
+                </div>
+                <input
+                  type="text"
+                  placeholder="搜索成员姓名或 open_id 直接推送邀请..."
+                  value={(funcall invite-query)}
+                  onInput={(lambda (ev) (funcall set-invite-query (get (get ev :target) :value)))}
+                  class="hacos-input w-full"
+                />
+                <Show when={(> (js-length (funcall candidates)) 0)}>
+                  <div class="mt-2 max-h-36 space-y-1 overflow-y-auto">
+                    <For each={(funcall candidates)} key={(lambda (cand _i) (get cand :open_id))}>
+                      {(lambda (cand _i)
+                        (let ((already (lambda ()
+                                         (js-call (funcall members) :some (lambda (mem) (= (get mem :open_id) (get (cand) :open_id)))))))
+                          <div class="flex items-center justify-between gap-2 rounded-lg px-1.5 py-1">
+                            <span class="truncate text-[11px]">{(or (get (cand) :display_name) "")}</span>
+                            <Show when={(funcall already)}>
+                              <span class="text-[10px] opacity-65">已加入</span>
+                            </Show>
+                            <Show when={(not (funcall already))}>
+                              <button
+                                type="button"
+                                onClick={(lambda (_ev)
+                                           (let ((push-fn (get props :onPushDirectInvite)))
+                                             (when (= (value-type push-fn) "function")
+                                               (funcall set-invite-status nil)
+                                               (js-call
+                                                 (Promise/resolve (funcall push-fn (cand)))
+                                                 :then (lambda (msg) (when msg (funcall set-invite-status msg)))
+                                                 :catch (lambda (err) (funcall set-invite-status (format-error err)))))))}
+                                class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+                              >直接邀请</button>
+                            </Show>
+                          </div>))}
+                    </For>
+                  </div>
+                </Show>
+                <Show when={(not (nullish? (funcall invite-status)))}>
+                  <div class="mt-2 text-[10px] text-v2-text-text-accent">{(funcall invite-status)}</div>
+                </Show>
+              </section>
+            </Show>
+
+            <section class="hacos-card p-2.5">
+              <div class="mb-2 font-medium">关联项目与跨机补丁</div>
+              <div class="space-y-1.5">
+                <For each={(funcall projects)} key={(lambda (proj _i) (get proj :project_key))}>
+                  {(lambda (proj _i)
+                    (let ((bound-dir (lambda ()
+                                       (let* ((auth (funcall local-auth))
+                                              (dirs (and auth (get auth :projectDirs))))
+                                         (and dirs (aref dirs (get (proj) :project_key)))))))
+                      <div class="rounded-xl bg-v2-background-bg-base p-2 text-[11px]">
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="font-mono font-medium">{(get (proj) :project_key)}</span>
+                          <div class="flex gap-1">
+                            <button
+                              type="button"
+                              onClick={(lambda (_ev)
+                                         (let ((pick-fn (get props :onPickProjectDir)))
+                                           (when (= (value-type pick-fn) "function")
+                                             (js-call
+                                               (Promise/resolve (funcall pick-fn (get (proj) :project_key)))
+                                               :then (lambda (dir)
+                                                       (when (and (= (value-type dir) "string") (> (js-length (js-call dir :trim)) 0))
+                                                         (drawer-save-auth
+                                                           (funcall room-id)
+                                                           local-auth
+                                                           set-local-auth
+                                                           saving-auth
+                                                           set-saving-auth
+                                                           (js-object :projectDirs (clone-with-dir (and (funcall local-auth) (get (funcall local-auth) :projectDirs))
+                                                                                                   (get (proj) :project_key)
+                                                                                                   (js-call dir :trim)))
+                                                           (get props :onSaveAuth))))))))}
+                              class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+                            >绑定目录</button>
+                            <button
+                              type="button"
+                              disabled={(funcall patch-busy)}
+                              onClick={(lambda (_ev)
+                                         (let ((exp-fn (get props :onExportPatch)))
+                                           (when (= (value-type exp-fn) "function")
+                                             (funcall set-patch-busy t)
+                                             (js-call
+                                               (Promise/resolve (funcall exp-fn (funcall room-id) (get (proj) :project_key)))
+                                               :finally (lambda () (funcall set-patch-busy false))))))}
+                              class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+                            >导出补丁</button>
+                          </div>
+                        </div>
+                        <div class="mt-1 truncate text-[10px] opacity-75">
+                          {(if (funcall bound-dir)
+                             (str "本机：" (funcall bound-dir))
+                             "本机未映射（只从队友机器运行或启用继承）")}
+                        </div>
+                      </div>))}
+                </For>
+              </div>
+
+              <div class="mt-2 flex items-center gap-1">
+                <input
+                  type="text"
+                  placeholder="新增项目 key"
+                  value={(funcall new-project-key)}
+                  onInput={(lambda (ev) (funcall set-new-project-key (get (get ev :target) :value)))}
+                  class="hacos-input min-w-0 flex-1 font-mono text-[11px]"
+                />
+                <button
+                  type="button"
+                  onClick={(lambda (_ev)
+                             (let ((pick-fn (get props :onPickNewProjectDir)))
+                               (when (= (value-type pick-fn) "function")
+                                 (js-call
+                                   (Promise/resolve (funcall pick-fn))
+                                   :then (lambda (res)
+                                           (when (and res (get res :directory))
+                                             (funcall set-new-project-dir (get res :directory))
+                                             (when (and (= (js-length (js-call (funcall new-project-key) :trim)) 0)
+                                                        (get res :suggestedKey))
+                                               (funcall set-new-project-key (get res :suggestedKey)))))))))}
+                  class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+                >选目录</button>
+                <button
+                  type="button"
+                  disabled={(= (js-length (js-call (funcall new-project-key) :trim)) 0)}
+                  onClick={(lambda (_ev)
+                             (let ((key (js-call (funcall new-project-key) :trim))
+                                   (add-fn (get props :onAddProject)))
+                               (when (and (> (js-length key) 0) (= (value-type add-fn) "function"))
+                                 (js-call
+                                   (Promise/resolve (funcall add-fn (funcall room-id) key (js-call (funcall new-project-dir) :trim)))
+                                   :then (lambda ()
+                                           (funcall set-new-project-key "")
+                                           (funcall set-new-project-dir ""))))))}
+                  class="hacos-btn hacos-btn-primary hacos-btn-xs"
+                >添加</button>
+              </div>
+
+              <Show when={(> (js-length (funcall artifacts)) 0)}>
+                <div class="mt-2 space-y-1 border-t border-v2-border-border-muted pt-2">
+                  <div class="text-[10px] font-medium opacity-75">最近共享补丁</div>
+                  <For each={(funcall artifacts)} key={(lambda (art _i) (get art :artifact_id))}>
+                    {(lambda (art _i)
+                      <div class="flex items-center justify-between gap-2 text-[10px]">
+                        <span class="truncate">
+                          {(str (get (art) :project_key) " · " (or (get (art) :source_branch) "HEAD"))}
+                        </span>
+                        <button
+                          type="button"
+                          data-testid={(str "room-apply-patch-" (get (art) :artifact_id))}
+                          disabled={(funcall patch-busy)}
+                          onClick={(lambda (_ev)
+                                     (let ((apply-fn (get props :onApplyPatch)))
+                                       (when (= (value-type apply-fn) "function")
+                                         (funcall set-patch-busy t)
+                                         (js-call
+                                           (Promise/resolve (funcall apply-fn (funcall room-id) (get (art) :project_key) (get (art) :artifact_id)))
+                                           :finally (lambda () (funcall set-patch-busy false))))))}
+                          class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+                        >应用到本机</button>
+                      </div>)}
+                  </For>
+                </div>
+              </Show>
+            </section>
+          </div>
+        </aside>)))
+
+  (export RoomDrawerElx))

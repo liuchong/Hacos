@@ -1,0 +1,8 @@
+core/domain-proto/src/generated_api.rs linguist-generated
+docs/api/openapi.json linguist-generated
+ui/bridge/generated/** linguist-generated
+ui/kit/src/lark-emoji/svg-data.json linguist-generated
+*.sh text eol=lf
+.husky/pre-push text eol=lf
+*.eli text eol=lf
+*.elx text eol=lf

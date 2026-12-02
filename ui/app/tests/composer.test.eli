@@ -1,0 +1,61 @@
+(module hacos.app.tests.composer
+  (import "elide/dom" mount)
+  (import "../src/store.eli" create-workspace-store)
+  (import "../src/composer/composer.elx" ComposerView)
+
+  (defun make-container ()
+    (let ((el (js-call globalThis/document :createElement "div")))
+      (js-call (get globalThis/document :body) :appendChild el)
+      el))
+
+  (defun cleanup (handle el)
+    (when (and handle (= (value-type (get handle :dispose)) "function"))
+      (js-call handle :dispose))
+    (when (and el (= (value-type (get el :remove)) "function"))
+      (js-call el :remove)))
+
+  (defun set-input (el val)
+    (put el :value val)
+    (js-call el :dispatchEvent (new globalThis/Event "input" (js-object :bubbles t))))
+
+  (defun runTests (ctx)
+    (let ((test-fn (get ctx :test))
+          (assert-true (get ctx :assertTrue))
+          (assert-eq (get ctx :assertEq)))
+
+      (funcall test-fn "ui/app Composer handles @ mention, / slash command, Role/Mode/Model and submit" (lambda ()
+        (let* ((el (make-container))
+               (submitted nil)
+               (store (create-workspace-store (js-object)))
+               (handle (mount (lambda () (ComposerView (js-object :store store :onSubmit (lambda (p) (setq submitted p))))) el))
+               (textarea (js-call el :querySelector "[data-testid=\"composer-input\"]"))
+               (role-sel (js-call el :querySelector "[data-testid=\"composer-role\"]"))
+               (mode-sel (js-call el :querySelector "[data-testid=\"composer-mode\"]"))
+               (model-sel (js-call el :querySelector "[data-testid=\"composer-model\"]")))
+          ;; Slash command
+          (set-input textarea "/pl")
+          (let ((slash-btn (js-call el :querySelector "[data-slash-item=\"/plan\"]")))
+            (funcall assert-true (not (nullish? slash-btn)) "slash autocomplete showed /plan")
+            (js-call slash-btn :click))
+          ;; @ mention
+          (set-input textarea (str (get textarea :value) "@READ"))
+          (let ((mention-btn (js-call el :querySelector "[data-mention-item=\"README.md\"]")))
+            (funcall assert-true (not (nullish? mention-btn)) "@ mention showed README.md")
+            (js-call mention-btn :click))
+          ;; Role / Mode / Model
+          (put role-sel :value "reviewer")
+          (js-call role-sel :dispatchEvent (new globalThis/Event "change" (js-object :bubbles t)))
+          (put mode-sel :value "plan")
+          (js-call mode-sel :dispatchEvent (new globalThis/Event "change" (js-object :bubbles t)))
+          (put model-sel :value "gpt-5")
+          (js-call model-sel :dispatchEvent (new globalThis/Event "change" (js-object :bubbles t)))
+          ;; Submit
+          (js-call (js-call el :querySelector "[data-action=\"composer-submit\"]") :click)
+          (funcall assert-true (not (nullish? submitted)) "composer submit fired")
+          (funcall assert-eq (get submitted :role) "reviewer" "role reviewer")
+          (funcall assert-eq (get submitted :mode) "plan" "mode plan")
+          (funcall assert-eq (get submitted :model) "gpt-5" "model gpt-5")
+          (funcall assert-true (>= (js-call (get submitted :text) :indexOf "@README.md") 0) "text retained @README.md")
+          (cleanup handle el))))))
+
+  (export runTests))

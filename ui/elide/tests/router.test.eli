@@ -1,0 +1,61 @@
+(module hacos.elide.tests.router
+  (import "elide/core" create-root)
+  (import "elide/dom" insert)
+  (import "elide/router"
+    parse-query match-route parse-deep-link create-router
+    RouterProvider use-router Route Link)
+
+  (defun run-tests (t-ctx)
+    (let ((test (get t-ctx :test))
+          (assert-true (get t-ctx :assertTrue))
+          (assert-eq (get t-ctx :assertEq)))
+
+      (funcall test "elide/router matches static, :param, and *wildcard routes" (lambda ()
+        (let ((r1 (match-route "/sessions" "/sessions"))
+              (r2 (match-route "/sessions/:id/files/*path" "/sessions/s123/files/src/main.rs"))
+              (r3 (match-route "/sessions/:id" "/settings")))
+          (funcall assert-true (get r1 :matched) "static route matched")
+          (funcall assert-true (get r2 :matched) "param+wildcard matched")
+          (funcall assert-eq (get (get r2 :params) :id) "s123" "param id")
+          (funcall assert-eq (get (get r2 :params) :path) "src/main.rs" "wildcard rest")
+          (funcall assert-true (not r3) "mismatched route returns nil"))))
+
+      (funcall test "elide/router parses queries and hacos:// deep links" (lambda ()
+        (let ((q (parse-query "?tab=diff&line=42"))
+              (d1 (parse-deep-link "hacos://session/ses_9?tab=reader"))
+              (d2 (parse-deep-link "hacos://settings/models")))
+          (funcall assert-eq (get q :tab) "diff" "query tab")
+          (funcall assert-eq (get q :line) "42" "query line")
+          (funcall assert-eq (get d1 :kind) "session" "deep link session kind")
+          (funcall assert-eq (get d1 :route) "/sessions/ses_9?tab=reader" "deep link session route")
+          (funcall assert-eq (get d2 :route) "/settings/models" "deep link settings route"))))
+
+      (funcall test "elide/router guards navigation and renders Route/Link in DOM" (lambda ()
+        (create-root (lambda ()
+          (let* ((router (create-router (js-object :mode "memory" :initial "/home")))
+                 (blocked false))
+            (js-call router :beforeEach (lambda (to _from)
+              (when (= (get to :pathname) "/locked")
+                (setq blocked t)
+                false)))
+            (js-call router :navigate "/locked")
+            (funcall assert-true blocked "guard invoked")
+            (funcall assert-eq (funcall (get router :pathname)) "/home" "blocked route stays on /home")
+            (let* ((link-el undefined)
+                   (view (RouterProvider (js-object
+                                           :router router
+                                           :children (lambda ()
+                                             (let ((wrap (js-call globalThis/document :createElement "div")))
+                                               (setq link-el (Link (js-object :href "/sessions/abc" :children "Open")))
+                                               (js-call wrap :appendChild link-el)
+                                               (insert wrap (Route (js-object
+                                                                     :path "/sessions/:id"
+                                                                     :component (lambda (params) (str "Session:" (get params :id))))))
+                                               wrap))))))
+              (funcall assert-true (= (js-call (get view :textContent) :indexOf "Session:") -1) "Route hidden before match")
+              (js-call link-el :dispatchEvent (new globalThis/MouseEvent "click" (js-object :bubbles t :cancelable t)))
+              (funcall assert-eq (funcall (get router :pathname)) "/sessions/abc" "Link click navigates router")
+              (funcall assert-true (>= (js-call (get view :textContent) :indexOf "Session:abc") 0) "Route renders matched param")))))))))
+
+  (defconst runTests run-tests)
+  (export run-tests runTests))
