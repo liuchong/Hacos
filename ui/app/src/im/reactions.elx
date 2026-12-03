@@ -8,7 +8,7 @@
   (defconst RECENT_KEY "hacos:im:recent-lark-emojis")
   (defconst SKIN_TONE_KEY "hacos:im:skin-tone")
   (defconst DEFAULT_RECENT
-    (js-array "THUMBSUP" "OK" "DONE" "JIAYI" "Get" "LGTM" "HEART" "APPLAUSE" "THANKS"))
+    (js-array "THUMBSUP" "OK" "DONE" "JIAYI" "Get" "LGTM" "HEART" "APPLAUSE"))
 
   (defconst PICKER_TABS
     (js-array
@@ -27,7 +27,7 @@
              (raw (when ls (js-call ls :getItem RECENT_KEY)))
              (parsed (when raw (JSON/parse raw))))
         (if (and (Array/isArray parsed) (> (js-length parsed) 0))
-          (js-call parsed :slice 0 9)
+          (js-call parsed :slice 0 8)
           (js-call DEFAULT_RECENT :slice)))
       (catch _e (js-call DEFAULT_RECENT :slice))))
 

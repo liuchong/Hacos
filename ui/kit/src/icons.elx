@@ -56,13 +56,14 @@
         (t (js-object :tag "FL" :tone "var(--v2-icon-icon-muted)")))))
 
   (defun Icon (props)
-    (let* ((sz (or (get props :size) 16))
-           (d (or (aref ICON_PATHS (or (get props :name) "file")) (get ICON_PATHS :file))))
+    (let* ((sz (lambda () (or (get props :size) 16)))
+           (nm (lambda () (or (get props :name) "file")))
+           (d (lambda () (or (aref ICON_PATHS (funcall nm)) (get ICON_PATHS :file)))))
       <svg
         data-component="icon"
-        data-icon={(or (get props :name) "file")}
-        width={sz}
-        height={sz}
+        data-icon={(funcall nm)}
+        width={(funcall sz)}
+        height={(funcall sz)}
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
@@ -71,7 +72,7 @@
         stroke-linejoin="round"
         class={(str "hacos-icon shrink-0 " (or (get props :class) ""))}
       >
-        <path d={d} />
+        <path d={(funcall d)} />
       </svg>))
 
   (defun FileIcon (props)

@@ -320,15 +320,16 @@
                                   (when p-st
                                     (js-call
                                       (js-call p-st :then (lambda (res)
-                                        (let ((d (or (and res (get res :data)) res)))
-                                          (when d
+                                        (let* ((d (or (and res (get res :data)) res))
+                                               (st (or (and d (get d :status)) d)))
+                                          (when st
                                             (funcall set-account (js-object
-                                              :connected (not (not (get d :connected)))
-                                              :region (or (get d :region) "lark")
-                                              :authMode (or (get d :authMode) "bot")
-                                              :displayName (or (get d :displayName) (get d :botName) "")
-                                              :avatarUrl (get d :avatarUrl)))
-                                            (when (get d :connected)
+                                              :connected (not (not (get st :connected)))
+                                              :region (or (get st :region) "lark")
+                                              :authMode (or (get st :authMode) "bot")
+                                              :displayName (or (get st :displayName) (get st :botName) (get st :name) "")
+                                              :avatarUrl (or (get st :avatarUrl) (and d (get d :selfAvatarUrl)))))
+                                            (when (get st :connected)
                                               (funcall refresh-conversations))))))
                                       :catch (lambda (_e) nil)))))))
 

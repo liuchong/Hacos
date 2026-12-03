@@ -56,15 +56,17 @@
                              (js-call
                                (Promise/resolve (js-call props :onImportCli))
                                :then (lambda (cfg)
-                                       (when (and cfg (get cfg :appId))
-                                         (funcall set-app-id (get cfg :appId)))
-                                       (when (and cfg (get cfg :region))
-                                         (funcall set-region (get cfg :region)))
-                                       (funcall set-status-hint
-                                         (cond
-                                           ((and cfg (get cfg :configured)) "已导入 ~/.lark-cli 应用配置")
-                                           ((and cfg (get cfg :appId)) "已导入应用 ID，请补充 App Secret")
-                                           (t "未检测到 ~/.lark-cli 配置")))
+                                       (let ((imported-id (and cfg (or (get cfg :appId) (get cfg :cliAppId))))
+                                             (imported-region (and cfg (or (get cfg :region) (get cfg :cliRegion)))))
+                                         (when imported-id
+                                           (funcall set-app-id imported-id))
+                                         (when imported-region
+                                           (funcall set-region imported-region))
+                                         (funcall set-status-hint
+                                           (cond
+                                             ((and cfg (get cfg :configured)) "已导入 ~/.lark-cli 应用配置")
+                                             (imported-id "已导入应用 ID，请补充 App Secret")
+                                             (t "未检测到 ~/.lark-cli 配置"))))
                                        (funcall set-busy false)))
                              :catch (lambda (e)
                                       (funcall set-error-msg (or (and e (get e :message)) (str e)))

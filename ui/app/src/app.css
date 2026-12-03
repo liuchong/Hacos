@@ -378,7 +378,9 @@ html, body, #root {
 }
 
 .hacos-badge-accent {
-  color: var(--hacos-accent);
+  background: var(--v2-im-selected-bg);
+  color: var(--v2-text-text-accent);
+  font-weight: 600;
 }
 
 .hacos-badge-default {

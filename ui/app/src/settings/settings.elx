@@ -81,7 +81,11 @@
                                            (js-call store :updateSetting k (get (get ev :target) :value))))}
                            >
                              <For each={opts}>
-                               {(lambda (opt _oi) <option value={(funcall opt)}>{(funcall opt)}</option>)}
+                               {(lambda (opt _oi)
+                                 <option
+                                   value={(funcall opt)}
+                                   selected={(= (funcall opt) (str (or (funcall cur) (get (funcall item) :default))))}
+                                 >{(funcall opt)}</option>)}
                              </For>
                            </select>)
                          ((= tp "number")
