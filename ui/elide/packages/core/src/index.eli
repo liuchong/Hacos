@@ -152,7 +152,10 @@
         (throw err))))
 
   (defun create-root (fn &optional parent-override)
-    (let* ((parent (if (undefined? parent-override) active-owner parent-override))
+    (let* ((parent (cond
+                     ((eq parent-override false) nil)
+                     ((nullish? parent-override) active-owner)
+                     (t parent-override)))
            (root (make-owner parent))
            (dispose (lambda () (dispose-owner root)))
            (prev-owner active-owner)

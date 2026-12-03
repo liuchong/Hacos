@@ -38,7 +38,25 @@
                                                     row)))))
                  (rows (js-call el :querySelectorAll "[data-idx]")))
             (funcall assert-true (> (get rows :length) 5) "renders visible rows")
-            (funcall assert-true (<= (get rows :length) 30) "caps DOM rows <= 30 for 20k items"))))))))
+            (funcall assert-true (<= (get rows :length) 30) "caps DOM rows <= 30 for 20k items"))))))
+
+      (funcall test "elide/virtual VirtualList updates keyed rows accurately on prepend" (lambda ()
+        (create-root (lambda ()
+          (let* ((list-pair (signal (js-array (js-object :id "s1" :title "First") (js-object :id "s2" :title "Second"))))
+                 (list-get (aref list-pair 0))
+                 (list-set (aref list-pair 1))
+                 (el (VirtualList (js-object
+                                    :items list-get
+                                    :estimateSize 36
+                                    :viewportHeight 240
+                                    :renderItem (lambda (item _idx)
+                                                  (let ((row (js-call globalThis/document :createElement "div")))
+                                                    (js-call row :setAttribute "data-item-id" (get item :id))
+                                                    (put row :textContent (get item :title))
+                                                    row))))))
+            (funcall list-set (js-array (js-object :id "s0" :title "Zero") (js-object :id "s1" :title "First") (js-object :id "s2" :title "Second")))
+            (let ((texts (js-call (Array/from (js-call el :querySelectorAll "[data-item-id]")) :map (lambda (n) (get n :textContent)))))
+              (funcall assert-eq (js-call texts :join ",") "Zero,First,Second" "prepended keyed row appears first without duplicates")))))))))
 
   (defconst runTests run-tests)
   (export run-tests runTests))

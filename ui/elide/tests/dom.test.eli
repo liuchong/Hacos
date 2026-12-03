@@ -1,7 +1,7 @@
 (module hacos.elide.tests.dom
   (import "elide/core" signal create-root)
   (import "elide/dom"
-    template set-prop set-class set-class-toggle set-style make-props
+    template add-event set-prop set-class set-class-toggle set-style make-props
     Show Switch Match For Portal ErrorBoundary mount insert)
 
   (defun run-tests (t-ctx)
@@ -92,7 +92,58 @@
           (js-call mounted :update (js-object :label "v2"))
           (funcall assert-true (>= (js-call (get root-el :textContent) :indexOf "Label:v2") 0) "mount update refreshes reactive prop")
           (js-call mounted :dispose)
-          (funcall assert-eq (get root-el :innerHTML) "" "dispose cleans root container"))))))
+          (funcall assert-eq (get root-el :innerHTML) "" "dispose cleans root container"))))
+
+      (funcall test "elide/dom propagates delegated events through ErrorBoundary, Show, keyed For, and Portal" (lambda ()
+        (let* ((root-el (js-call globalThis/document :createElement "div"))
+               (portal-target (js-call globalThis/document :createElement "div"))
+               (btn-tpl (template "<button type=\"button\"></button>"))
+               (list-pair (signal (js-array (js-object :id "a") (js-object :id "b"))))
+               (items (aref list-pair 0))
+               (set-items (aref list-pair 1))
+               (clicked (js-array))
+               (mounted (mount
+                          (lambda ()
+                            (ErrorBoundary
+                              (js-object
+                                :fallback "err"
+                                :children
+                                (lambda ()
+                                  (let ((wrap (js-call globalThis/document :createElement "div")))
+                                    (insert wrap
+                                      (Show (js-object
+                                              :when t
+                                              :children
+                                              (lambda ()
+                                                (For (js-object
+                                                       :each items
+                                                       :key (lambda (it) (get it :id))
+                                                       :children
+                                                       (lambda (item-sig)
+                                                         (let ((btn (funcall btn-tpl)))
+                                                           (funcall assert-eq (get btn :ownerDocument) globalThis/document "template clone adopts live document")
+                                                           (set-prop btn "data-row" (get (funcall item-sig) :id))
+                                                           (add-event btn "click" (lambda () (js-call clicked :push (get (funcall item-sig) :id))))
+                                                           btn))))))))
+                                    (insert wrap
+                                      (Portal (js-object
+                                                :mount portal-target
+                                                :children
+                                                (lambda ()
+                                                  (let ((pbtn (funcall btn-tpl)))
+                                                    (set-prop pbtn "data-portal-btn" "1")
+                                                    (add-event pbtn "click" (lambda () (js-call clicked :push "portal")))
+                                                    pbtn)))))
+                                    wrap)))))
+                          root-el)))
+          (js-call (js-call root-el :querySelector "[data-row=\"a\"]") :click)
+          ;; Mutate For list so row "a" is retained across effect re-runs
+          (funcall set-items (js-array (js-object :id "a") (js-object :id "c")))
+          (js-call (js-call root-el :querySelector "[data-row=\"a\"]") :click)
+          (js-call (js-call root-el :querySelector "[data-row=\"c\"]") :click)
+          (js-call (js-call portal-target :querySelector "[data-portal-btn=\"1\"]") :click)
+          (funcall assert-eq (js-call clicked :join ",") "a,a,c,portal" "delegated clicks fire across ErrorBoundary/Show/For/Portal")
+          (js-call mounted :dispose))))))
 
   (defconst runTests run-tests)
   (export run-tests runTests))

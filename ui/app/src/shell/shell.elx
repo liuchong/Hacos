@@ -123,6 +123,7 @@
                                             (js-call store :setActiveSessionId (get s :id))
                                             (js-call router :navigate (str "/sessions/" (get s :id))))}
                               >
+                                <Icon name="chat" size={13} />
                                 <span class="truncate">{(get s :title)}</span>
                               </button>)}
               />

@@ -4,8 +4,12 @@ use std::sync::Arc;
 use clap::Parser;
 use domain_proto::BRAND;
 use hacos_desktop::window::{DesktopWindowConfig, run_desktop_gui};
-use hacos_desktop::{DaemonSupervisor, DesktopBridgeRouter, DesktopChannel};
+use hacos_desktop::{
+    DaemonSupervisor, DesktopBridgeRouter, DesktopChannel, EmbeddedUiServer, find_bundled_ui_dir,
+};
 use serde_json::json;
+
+const DEFAULT_DEV_UI_URL: &str = "http://127.0.0.1:4173";
 
 #[derive(Debug, Parser)]
 #[command(name = BRAND.desktop_bin, about = "Pure Rust Hacos native desktop shell", version)]
@@ -16,8 +20,10 @@ struct Args {
     data_dir: Option<PathBuf>,
     #[arg(long, env = "HACOSD_BIN")]
     hacosd_bin: Option<PathBuf>,
-    #[arg(long, default_value = "http://127.0.0.1:4173")]
-    ui_url: String,
+    #[arg(long, env = "HACOS_UI_URL")]
+    ui_url: Option<String>,
+    #[arg(long, env = "HACOS_UI_DIR")]
+    ui_dir: Option<PathBuf>,
     /// Verify profile configuration, attach/start hacosd, check bridge readiness, and exit.
     #[arg(long)]
     headless_check: bool,
@@ -60,6 +66,7 @@ fn main() -> anyhow::Result<()> {
         .data_dir
         .unwrap_or_else(|| channel.profile_data_dir(&default_home()));
     let hacosd_bin = resolve_hacosd_bin(args.hacosd_bin);
+    let bundled_ui_dir = find_bundled_ui_dir(args.ui_dir.as_deref());
 
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -76,6 +83,7 @@ fn main() -> anyhow::Result<()> {
                 "accent": channel.accent_hex(),
                 "dataDir": data_dir.display().to_string(),
                 "daemonAttached": attached.is_some(),
+                "bundledUiDir": bundled_ui_dir.as_ref().map(|p| p.display().to_string()),
             })
         );
         return Ok(());
@@ -84,9 +92,24 @@ fn main() -> anyhow::Result<()> {
     let attached = rt.block_on(DaemonSupervisor::ensure_running(&data_dir, &hacosd_bin))?;
     let bridge = Arc::new(DesktopBridgeRouter::from_attached(&attached));
 
+    let (_embedded_ui, ui_url) = if let Some(explicit_url) = args.ui_url {
+        (None, explicit_url)
+    } else if let Some(dir) = bundled_ui_dir {
+        let server = rt.block_on(EmbeddedUiServer::start(dir))?;
+        let url = server.url().to_string();
+        tracing::info!(
+            ui_url = %url,
+            ui_root = %server.root_dir().display(),
+            "serving bundled Hacos UI over loopback"
+        );
+        (Some(server), url)
+    } else {
+        (None, DEFAULT_DEV_UI_URL.to_string())
+    };
+
     run_desktop_gui(DesktopWindowConfig {
         channel,
-        ui_url: args.ui_url,
+        ui_url,
         bridge,
         runtime: rt.handle().clone(),
     })

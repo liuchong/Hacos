@@ -3,6 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
+use muda::{MenuEvent, MenuId};
 use serde_json::json;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
@@ -26,6 +27,7 @@ pub struct DesktopWindowConfig {
 enum DesktopUserEvent {
     IpcReply { id: u64, ok: bool, payload: serde_json::Value },
     RefreshNotifications,
+    MenuAction(MenuId),
 }
 
 pub fn run_desktop_gui(cfg: DesktopWindowConfig) -> Result<()> {
@@ -40,10 +42,23 @@ pub fn run_desktop_gui(cfg: DesktopWindowConfig) -> Result<()> {
     let menu_handles = build_app_menu(cfg.channel)?;
     #[cfg(target_os = "macos")]
     menu_handles.menu.init_for_nsapp();
-    #[cfg(not(target_os = "macos"))]
-    let _ = &menu_handles;
 
-    let _tray_handles = build_tray(cfg.channel).ok();
+    let tray_handles = build_tray(cfg.channel).ok();
+    let tray_show_id = tray_handles.as_ref().map(|t| t.show_id.clone());
+    let tray_quit_id = tray_handles.as_ref().map(|t| t.quit_id.clone());
+    let menu_reload_id = menu_handles.reload_id.clone();
+    let menu_devtools_id = menu_handles.devtools_id.clone();
+    let menu_new_session_id = menu_handles.new_session_id.clone();
+
+    let menu_proxy = proxy.clone();
+    std::thread::spawn(move || {
+        while let Ok(ev) = MenuEvent::receiver().recv() {
+            if menu_proxy.send_event(DesktopUserEvent::MenuAction(ev.id)).is_err() {
+                break;
+            }
+        }
+    });
+
     let notify_stack = Arc::new(Mutex::new(NotificationStack::default()));
 
     let bridge = Arc::clone(&cfg.bridge);
@@ -53,6 +68,7 @@ pub fn run_desktop_gui(cfg: DesktopWindowConfig) -> Result<()> {
 
     let main_webview = WebViewBuilder::new()
         .with_url(&cfg.ui_url)
+        .with_devtools(true)
         .with_initialization_script(BRIDGE_INIT_SCRIPT)
         .with_ipc_handler(move |msg| {
             let body = msg.body().to_string();
@@ -122,6 +138,8 @@ pub fn run_desktop_gui(cfg: DesktopWindowConfig) -> Result<()> {
         .build(&notify_win)?;
 
     event_loop.run(move |event, _, control_flow| {
+        let _keep_menu = &menu_handles;
+        let _keep_tray = &tray_handles;
         *control_flow = ControlFlow::Wait;
         match event {
             Event::WindowEvent {
@@ -131,6 +149,27 @@ pub fn run_desktop_gui(cfg: DesktopWindowConfig) -> Result<()> {
             } if window_id == main_win.id() => {
                 // Deliberately detach: `hacosd` keeps running in background.
                 *control_flow = ControlFlow::Exit;
+            }
+            Event::UserEvent(DesktopUserEvent::MenuAction(id)) => {
+                if id == menu_reload_id {
+                    let _ = main_webview.evaluate_script("window.location.reload();");
+                } else if id == menu_devtools_id {
+                    #[cfg(debug_assertions)]
+                    if main_webview.is_devtools_open() {
+                        main_webview.close_devtools();
+                    } else {
+                        main_webview.open_devtools();
+                    }
+                } else if id == menu_new_session_id {
+                    let _ = main_webview.evaluate_script(
+                        "const btn = document.querySelector('[data-action=\"sidebar-new-session\"], [data-action=\"home-new-session\"]'); if (btn) btn.click();",
+                    );
+                } else if tray_show_id.as_ref() == Some(&id) {
+                    main_win.set_visible(true);
+                    main_win.set_focus();
+                } else if tray_quit_id.as_ref() == Some(&id) {
+                    *control_flow = ControlFlow::Exit;
+                }
             }
             Event::UserEvent(DesktopUserEvent::IpcReply { id, ok, payload }) => {
                 if let Ok(json_str) = serde_json::to_string(&payload) {

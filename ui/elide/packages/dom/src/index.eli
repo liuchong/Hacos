@@ -138,7 +138,10 @@
               (progn
                 (put tpl :innerHTML html)
                 (setq cached (get (get tpl :content) :firstChild))))))
-        (js-call cached :cloneNode t))))
+        (let ((doc (get-document)))
+          (if (= (value-type (get doc :importNode)) "function")
+            (js-call doc :importNode cached t)
+            (js-call cached :cloneNode t))))))
 
   (defun walk-path (root hops)
     (let ((node root)
@@ -339,7 +342,10 @@
             (js-call el :addEventListener event-type fn)
             (on-cleanup (lambda () (js-call el :removeEventListener event-type fn)))))
         (let* ((mount-root (inject MOUNT_ROOT_CTX))
-               (doc (or (get el :ownerDocument) (get-document)))
+               (el-doc (get el :ownerDocument))
+               (doc (if (and (not (nullish? el-doc)) (not (nullish? (get el-doc :defaultView))))
+                      el-doc
+                      (get-document)))
                (target (or mount-root doc))
                (event-key (str "__elx_on_" event-type)))
           (acquire-delegated-listener target event-type)
@@ -419,7 +425,7 @@
             current-nodes
             (progn
               (remove-nodes current-nodes)
-              (let ((anchor (if (undefined? marker) nil marker)))
+              (let ((anchor (if (nullish? marker) nil marker)))
                 (setq idx 0)
                 (while (< idx (js-length next-nodes))
                   (js-call parent :insertBefore (aref next-nodes idx) anchor)
@@ -428,7 +434,7 @@
 
   (defun insert (parent value-or-fn &optional marker initial)
     (if (= (value-type value-or-fn) "function")
-      (let ((state (js-object :nodes (if (undefined? initial) (js-array) initial))))
+      (let ((state (js-object :nodes (if (nullish? initial) (js-array) initial))))
         (effect
           (lambda ()
             (let ((next (insert-expression parent (funcall value-or-fn) marker (get state :nodes))))
@@ -450,6 +456,7 @@
 
   (defun Show (props)
     (let* ((doc (get-document))
+           (outer-owner (get-owner))
            (marker (js-call doc :createComment "show"))
            (keyed (get props :keyed))
            (condition (computed (lambda ()
@@ -492,7 +499,8 @@
                                                (js-call doc :createTextNode it)
                                                it)))
                                   (setq fi (1+ fi)))
-                                (put state :nodes dnodes)))))))
+                                (put state :nodes dnodes))))))
+                      (or outer-owner false))
                     (finally
                       (flush-mount-queue mq)))))))))
       (on-cleanup
@@ -516,6 +524,7 @@
 
   (defun Switch (props)
     (let* ((doc (get-document))
+           (outer-owner (get-owner))
            (marker (js-call doc :createComment "switch"))
            (state (js-object :dispose nil :nodes (js-array) :activeIdx -2))
            (eval-match (computed
@@ -568,7 +577,8 @@
                                                (js-call doc :createTextNode it)
                                                it)))
                                   (setq fi (1+ fi)))
-                                (put state :nodes dnodes))))))
+                                (put state :nodes dnodes)))))
+                        (or outer-owner false))
                       (finally
                         (flush-mount-queue mq))))))))))
       (on-cleanup
@@ -621,6 +631,7 @@
 
   (defun For (props)
     (let* ((doc (get-document))
+           (outer-owner (get-owner))
            (marker (js-call doc :createComment "for"))
            (entries (js-array))
            (entry-map (new globalThis/Map)))
@@ -685,7 +696,8 @@
                                              (js-call doc :createTextNode it)
                                              it)))
                                 (setq fi (1+ fi)))
-                              (put rec :nodes dnodes))))
+                              (put rec :nodes dnodes)))
+                          (or outer-owner false))
                         (js-call old-indices :push -1)
                         (js-call new-entries :push rec)
                         (js-call new-map :set k rec))))
@@ -751,20 +763,25 @@
     (let* ((doc (get-document))
            (target (or (get props :mount) (get doc :body)))
            (marker (js-call doc :createComment "portal"))
-           (nodes (js-array)))
+           (nodes (js-array))
+           (portal-dispose nil))
       (when (not (nullish? target))
         (js-call target :appendChild marker)
         (let ((mq (push-mount-queue)))
           (try
             (create-root
               (lambda (dispose)
-                (on-cleanup dispose)
-                (let ((val (resolve-fn-or-nodes (get props :children) nil)))
-                  (setq nodes (insert-expression target val marker (js-array))))))
+                (setq portal-dispose dispose)
+                (provide MOUNT_ROOT_CTX target
+                  (lambda ()
+                    (let ((val (resolve-fn-or-nodes (get props :children) nil)))
+                      (setq nodes (insert-expression target val marker (js-array))))))))
             (finally
               (flush-mount-queue mq)))))
       (on-cleanup
         (lambda ()
+          (when (= (value-type portal-dispose) "function")
+            (funcall portal-dispose))
           (remove-nodes nodes)
           (let ((p (get marker :parentNode)))
             (when (not (nullish? p))
@@ -773,6 +790,7 @@
 
   (defun ErrorBoundary (props)
     (let* ((doc (get-document))
+           (outer-owner (get-owner))
            (marker (js-call doc :createComment "error-boundary"))
            (err-pair (signal nil))
            (get-err (js-nth 0 err-pair))
@@ -821,7 +839,8 @@
                                        (js-call doc :createTextNode it)
                                        it)))
                           (setq fi (1+ fi)))
-                        (put state :nodes dnodes))))))))))
+                        (put state :nodes dnodes))))))
+              (or outer-owner false)))))
       (on-cleanup
         (lambda ()
           (let ((prev-dispose (get state :dispose)))
@@ -879,7 +898,8 @@
             (provide MOUNT_ROOT_CTX container
               (lambda ()
                 (let ((view (untrack (lambda () (funcall root-fn reactive-props)))))
-                  (insert container view end-marker (js-array)))))))
+                  (insert container view end-marker (js-array))))))
+          false)
         (finally
           (flush-mount-queue mq)))
       (js-object

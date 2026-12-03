@@ -86,8 +86,14 @@
       </span>))
 
   (defun ProjectAvatar (props)
-    (let* ((name (lambda () (str (or (get props :name) "H"))))
-           (ch (lambda () (js-call (or (js-call (funcall name) :slice 0 2) "H") :toUpperCase)))
+    (let* ((name (lambda () (js-call (str (or (get props :name) "H")) :trim)))
+           (ch (lambda ()
+                 (let ((n (funcall name)))
+                   (if (= (js-length n) 0)
+                     "H"
+                     (if (> (js-call n :charCodeAt 0) 127)
+                       (js-call n :slice 0 1)
+                       (js-call (js-call n :slice 0 2) :toUpperCase))))))
            (sz (or (get props :size) 28))
            (accent (or (get props :accent) "var(--hacos-accent)")))
       <span

@@ -1,6 +1,25 @@
 @import "tailwindcss";
 @import "../../theme/tokens.css";
 
+@theme inline {
+  --color-v2-background-bg-accent: var(--v2-background-bg-accent);
+  --color-v2-background-bg-base: var(--v2-background-bg-base);
+  --color-v2-background-bg-layer-01: var(--v2-background-bg-layer-01);
+  --color-v2-background-bg-layer-02: var(--v2-background-bg-layer-02);
+  --color-v2-overlay-simple-overlay-hover: var(--v2-overlay-simple-overlay-hover);
+  --color-v2-state-bg-danger: var(--v2-state-bg-danger);
+  --color-v2-border-border-base: var(--v2-border-border-base);
+  --color-v2-border-border-focus: var(--v2-border-border-focus);
+  --color-v2-border-border-muted: var(--v2-border-border-muted);
+  --color-v2-state-border-danger: var(--v2-state-border-danger);
+  --color-v2-state-fg-danger: var(--v2-state-fg-danger);
+  --color-v2-text-text-accent: var(--v2-text-text-accent);
+  --color-v2-text-text-base: var(--v2-text-text-base);
+  --color-v2-text-text-faint: var(--v2-text-text-faint);
+  --color-v2-text-text-muted: var(--v2-text-text-muted);
+  --color-v2-text-text-on-accent: var(--v2-text-text-on-accent);
+}
+
 html, body, #root {
   margin: 0;
   padding: 0;
@@ -120,7 +139,22 @@ html, body, #root {
 .hacos-btn-primary {
   background: var(--hacos-accent);
   border-color: var(--hacos-accent);
-  color: var(--v2-background-bg-layer-01);
+  color: #ffffff;
+}
+
+.hacos-btn-secondary {
+  border-color: var(--v2-border-border-base);
+  background: var(--v2-background-bg-layer-01);
+  color: var(--v2-text-text-base);
+}
+
+.hacos-btn:hover {
+  background: var(--v2-overlay-simple-overlay-hover);
+}
+
+.hacos-btn-primary:hover {
+  background: var(--hacos-accent);
+  filter: brightness(1.08);
 }
 
 .hacos-btn-ghost {
@@ -179,6 +213,88 @@ html, body, #root {
   color: var(--hacos-accent);
 }
 
+.hacos-badge-default {
+  background: var(--v2-background-bg-layer-03);
+  color: var(--v2-text-text-muted);
+}
+
+.hacos-badge-success {
+  color: var(--v2-state-fg-success);
+}
+
+.hacos-project-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  overflow: hidden;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.hacos-sidebar-sessions {
+  margin-top: 6px;
+}
+
+.hacos-sidebar-sessions > div:nth-child(2) {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hacos-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--v2-text-text-muted);
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.hacos-tree-row:hover {
+  background: var(--v2-overlay-simple-overlay-hover);
+  color: var(--v2-text-text-base);
+}
+
+.hacos-tree-row-selected {
+  background: var(--v2-background-bg-layer-02);
+  border-color: var(--v2-border-border-base);
+  color: var(--v2-text-text-base);
+  font-weight: 500;
+}
+
+.hacos-home-view {
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.hacos-tips-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  margin-bottom: 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--v2-border-border-muted);
+  background: var(--v2-background-bg-layer-01);
+  color: var(--v2-text-text-base);
+}
+
 .hacos-card,
 .hacos-template-card,
 .hacos-session-row,
@@ -191,6 +307,344 @@ html, body, #root {
   border-radius: var(--radius-md);
   background: var(--v2-background-bg-layer-01);
   padding: 10px 12px;
+}
+
+.hacos-template-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  width: 100%;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.hacos-template-card:hover,
+.hacos-session-row:hover {
+  border-color: var(--hacos-accent);
+  background: var(--v2-background-bg-layer-02);
+}
+
+.hacos-session-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.hacos-session-workspace {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: 12px;
+  max-width: 980px;
+  margin: 0 auto;
+}
+
+.hacos-timeline-wrap {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hacos-timeline-list > div:nth-child(2) {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hacos-msg-user {
+  border-color: var(--v2-border-border-base);
+  background: var(--v2-background-bg-layer-02);
+}
+
+.hacos-msg-assistant {
+  background: var(--v2-background-bg-layer-01);
+}
+
+.hacos-msg-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: var(--v2-text-text-muted);
+}
+
+.hacos-tool-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--v2-text-text-base);
+  padding: 0;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.hacos-tool-body {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--v2-border-border-muted);
+}
+
+.hacos-tool-output {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--v2-background-bg-base);
+  font-family: var(--font-family-mono);
+  font-size: 11.5px;
+  overflow-x: auto;
+  white-space: pre-wrap;
+}
+
+.hacos-approval-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.hacos-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--v2-border-border-base);
+  border-radius: var(--radius-lg);
+  background: var(--v2-background-bg-layer-01);
+  padding: 10px 12px;
+}
+
+.hacos-composer-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.elide-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.hacos-modal-card {
+  min-width: 360px;
+  max-width: 520px;
+  box-shadow: var(--v2-elevation-raised);
+}
+
+.hacos-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--v2-border-border-muted);
+}
+
+.hacos-usage-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  font-size: 12px;
+  border-bottom: 1px solid var(--v2-border-border-muted);
+}
+
+.hacos-usage-row:last-child {
+  border-bottom: 0;
+}
+
+.hacos-subpage,
+.hacos-new-session {
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hacos-settings-header {
+  margin-bottom: 12px;
+}
+
+.hacos-settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hacos-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hacos-local-reader {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: 1px solid var(--v2-border-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--v2-background-bg-layer-01);
+  padding: 12px;
+}
+
+.hacos-reader-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--v2-border-border-muted);
+}
+
+.hacos-reader-body {
+  min-height: 160px;
+  overflow: auto;
+}
+
+.hacos-file-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  font-family: var(--font-family-mono);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.hacos-browser-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+}
+
+.hacos-browser-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.hacos-browser-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--v2-border-border-muted);
+  background: var(--v2-background-bg-layer-01);
+  font-size: 12px;
+}
+
+.hacos-browser-tab-active {
+  border-color: var(--hacos-accent);
+  background: var(--v2-background-bg-layer-02);
+}
+
+.hacos-browser-tab-btn,
+.hacos-browser-tab-close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+.hacos-browser-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hacos-browser-stage {
+  flex: 1 1 0%;
+  min-height: 260px;
+  border: 1px solid var(--v2-border-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--v2-background-bg-layer-01);
+  padding: 16px;
+}
+
+.hacos-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--v2-text-text-base);
+  cursor: pointer;
+  padding: 2px 0;
+  font-size: 12px;
+}
+
+.hacos-switch-thumb {
+  width: 32px;
+  height: 18px;
+  border-radius: var(--radius-full);
+  background: var(--v2-border-border-strong);
+  display: inline-block;
+  position: relative;
+  transition: background var(--transition-fast);
+}
+
+.hacos-switch[aria-checked="true"] .hacos-switch-thumb {
+  background: var(--hacos-accent);
+}
+
+.hacos-code-block,
+.hacos-diff-view {
+  border: 1px solid var(--v2-border-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--v2-background-bg-base);
+  overflow: hidden;
+  font-family: var(--font-family-mono);
+  font-size: 12px;
+}
+
+.hacos-code-header,
+.hacos-diff-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--v2-border-border-muted);
+  background: var(--v2-background-bg-layer-02);
+  font-size: 11px;
+  color: var(--v2-text-text-muted);
+}
+
+.hacos-code-body,
+.hacos-diff-rows {
+  padding: 8px 0;
+  overflow-x: auto;
 }
 
 .hacos-tool-card-attention {
@@ -267,12 +721,85 @@ html, body, #root {
   align-items: center;
   justify-content: center;
   vertical-align: middle;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.hacos-emoji-svg-stage {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+.hacos-emoji-svg-stage svg,
+.hacos-emoji-img {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .hacos-lark-emoji-standalone {
   background: transparent;
   border: none;
   box-shadow: none;
+}
+
+.hacos-rooms-sidebar .hacos-tree-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.hacos-browser-devtools {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--v2-border-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--v2-background-bg-layer-01);
+  padding: 6px 8px;
+}
+
+.hacos-browser-subtabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--v2-border-border-muted);
+  padding-bottom: 6px;
+}
+
+.hacos-tab-btn {
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--v2-text-text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.hacos-tab-btn:hover {
+  background: var(--v2-overlay-simple-overlay-hover);
+  color: var(--v2-text-text-base);
+}
+
+.hacos-tab-btn.active {
+  background: var(--v2-background-bg-layer-02);
+  border-color: var(--v2-border-border-muted);
+  color: var(--v2-text-text-base);
+  font-weight: 500;
+}
+
+.hacos-browser-loglist {
+  min-height: 44px;
+  max-height: 140px;
+  overflow-y: auto;
+  font-family: var(--font-family-mono);
+  font-size: 12px;
+  color: var(--v2-text-text-muted);
 }
 
 .hacos-im-screen,
