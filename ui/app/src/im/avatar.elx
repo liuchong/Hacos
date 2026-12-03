@@ -1,0 +1,142 @@
+(module hacos.app.im.avatar
+  (import "elide/core" signal)
+  (import "elide/dom" Show)
+  (import "./icons.elx" ImLarkLogoIcon)
+
+  (defun resolve-avatar-initial (name)
+    (let ((trimmed (js-call (str (or name "")) :trim)))
+      (if (= (js-length trimmed) 0)
+        "?"
+        (let ((chars (Array/from trimmed)))
+          (if (> (js-length chars) 0)
+            (js-call (aref chars 0) :toUpperCase)
+            "?")))))
+
+  (defun ImEntityBadgeElx (props)
+    (let* ((kind (lambda () (get props :kind)))
+           (compact (lambda () (not (not (get props :compact)))))
+           (info (lambda ()
+                   (let ((k (funcall kind)))
+                     (cond
+                       ((= k "agent") (js-object :label "智能体" :title "智能体 (Agent)" :cls "hacos-im-badge-agent"))
+                       ((= k "webhook") (js-object :label "机器人" :title "自定义 Webhook 机器人" :cls "hacos-im-badge-bot"))
+                       ((= k "bot") (js-object :label "机器人" :title "应用机器人" :cls "hacos-im-badge-bot"))
+                       (t nil))))))
+      <Show when={(not (nullish? (funcall info)))}>
+        <span
+          data-testid={(get props :testId)}
+          title={(and (funcall info) (get (funcall info) :title))}
+          class={(str "hacos-im-pill-badge " (or (and (funcall info) (get (funcall info) :cls)) "") (if (funcall compact) " hacos-im-pill-compact" ""))}
+        >{(and (funcall info) (get (funcall info) :label))}</span>
+      </Show>))
+
+  (defun resolve-chat-tag-badge (tag)
+    (let ((norm (js-call (js-call (str (or tag "")) :trim) :toLowerCase)))
+      (cond
+        ((or (= (js-length norm) 0) (= norm "no_tag") (= norm "inner")) nil)
+        ((or (= norm "department") (= norm "dept")) (js-object :label "部门" :title "部门群" :cls "hacos-im-badge-dept"))
+        ((or (= norm "tenant") (= norm "official") (= norm "company") (= norm "all_staff")) (js-object :label "全员" :title "全员群" :cls "hacos-im-badge-all"))
+        ((= norm "meeting") (js-object :label "会议" :title "会议群" :cls "hacos-im-badge-meeting"))
+        ((= norm "edu") (js-object :label "教育" :title "教育群" :cls "hacos-im-badge-edu"))
+        ((= norm "customer_service") (js-object :label "客服" :title "客服群" :cls "hacos-im-badge-cs"))
+        (t (js-object :label (js-call (str tag) :trim) :title (js-call (str tag) :trim) :cls "hacos-im-badge-neutral")))))
+
+  (defun ImChatTagBadgeElx (props)
+    (let ((info (lambda () (resolve-chat-tag-badge (get props :tag))))
+          (compact (lambda () (not (not (get props :compact))))))
+      <Show when={(not (nullish? (funcall info)))}>
+        <span
+          data-testid={(get props :testId)}
+          title={(and (funcall info) (get (funcall info) :title))}
+          class={(str "hacos-im-pill-badge " (or (and (funcall info) (get (funcall info) :cls)) "") (if (funcall compact) " hacos-im-pill-compact" ""))}
+        >{(and (funcall info) (get (funcall info) :label))}</span>
+      </Show>))
+
+  (defun ImExternalBadgeElx (props)
+    (let ((compact (lambda () (not (not (get props :compact))))))
+      <Show when={(not (not (get props :show)))}>
+        <span
+          data-testid={(get props :testId)}
+          title="外部协作会话"
+          class={(str "hacos-im-pill-badge hacos-im-badge-external" (if (funcall compact) " hacos-im-pill-compact" ""))}
+        >外部</span>
+      </Show>))
+
+  (defun ImChannelBadgeElx (props)
+    (let* ((region (lambda () (or (get props :region) "lark")))
+           (label (lambda () (if (= (funcall region) "feishu") "飞书" "Lark"))))
+      <span
+        data-testid={(get props :testId)}
+        title={(funcall label)}
+        aria-label={(funcall label)}
+        class="hacos-im-channel-badge"
+      >
+        <ImLarkLogoIcon size={11} />
+      </span>))
+
+  (defun ImAvatarElx (props)
+    (let* ((failed-pair (signal false))
+           (failed (aref failed-pair 0))
+           (set-failed (aref failed-pair 1))
+           (px (lambda () (or (get props :size) 32)))
+           (kind (lambda () (or (get props :entityKind) "human")))
+           (shape (lambda () (if (= (get props :shape) "circle") "rounded-full" "rounded-lg")))
+           (url (lambda ()
+                  (let ((u (js-call (str (or (get props :avatarUrl) "")) :trim)))
+                    (when (and (> (js-length u) 0) (not (funcall failed))) u))))
+           (surface (lambda ()
+                      (let ((k (funcall kind)))
+                        (cond
+                          ((= k "agent") "hacos-im-avatar-agent")
+                          ((or (= k "bot") (= k "webhook")) "hacos-im-avatar-bot")
+                          (t "hacos-im-avatar-human")))))
+           (icon-sz (lambda () (Math/max 11 (Math/round (* (funcall px) 0.54))))))
+      <div
+        data-testid={(get props :testId)}
+        style={(js-object :width (str (funcall px) "px") :height (str (funcall px) "px"))}
+        class={(str "hacos-im-avatar " (funcall surface) " " (funcall shape) " " (or (get props :class) ""))}
+      >
+        <Show
+          when={(not (nullish? (funcall url)))}
+          fallback={
+            <Show
+              when={(= (funcall kind) "agent")}
+              fallback={
+                <Show
+                  when={(or (= (funcall kind) "bot") (= (funcall kind) "webhook"))}
+                  fallback={<span style={(js-object :fontSize (str (Math/max 10 (Math/round (* (funcall px) 0.42))) "px"))}>{(resolve-avatar-initial (get props :name))}</span>}
+                >
+                  <svg width={(funcall icon-sz)} height={(funcall icon-sz)} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M8 2v2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+                    <rect x="3" y="4.25" width="10" height="8" rx="2.5" stroke="currentColor" stroke-width="1.3" />
+                    <circle cx="6.1" cy="8.1" r="0.9" fill="currentColor" />
+                    <circle cx="9.9" cy="8.1" r="0.9" fill="currentColor" />
+                  </svg>
+                </Show>
+              }
+            >
+              <svg width={(funcall icon-sz)} height={(funcall icon-sz)} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M8 1.8 9.65 5.85 13.7 7.5 9.65 9.15 8 13.2 6.35 9.15 2.3 7.5 6.35 5.85 8 1.8Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" />
+              </svg>
+            </Show>
+          }
+        >
+          <img
+            src={(funcall url)}
+            alt={(or (get props :name) "avatar")}
+            loading="lazy"
+            referrerpolicy="no-referrer"
+            onError={(lambda (_ev) (funcall set-failed t))}
+            class="hacos-im-avatar-img"
+          />
+        </Show>
+      </div>))
+
+  (export
+    resolve-avatar-initial
+    resolve-chat-tag-badge
+    ImEntityBadgeElx
+    ImChatTagBadgeElx
+    ImExternalBadgeElx
+    ImChannelBadgeElx
+    ImAvatarElx))

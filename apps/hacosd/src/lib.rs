@@ -110,6 +110,7 @@ impl HacosdApp {
 }
 
 pub struct DaemonState {
+    pub data_dir: PathBuf,
     pub mesh: Arc<MeshServerState>,
     pub sessions: Arc<WorkspaceSessionManager>,
     pub pty: PtyManager,
@@ -229,6 +230,7 @@ pub async fn start_hacosd(config: HacosdConfig) -> anyhow::Result<HacosdApp> {
 
     let sockets = SocketPaths::from_data_dir(&config.data_dir);
     let daemon_state = Arc::new(DaemonState {
+        data_dir: config.data_dir.clone(),
         mesh: Arc::clone(&mesh),
         sessions,
         pty,
@@ -918,15 +920,92 @@ async fn handle_uds_channel_rpc(
     }
 }
 
+fn enrich_lark_payload(data_dir: &Path, action: &str, conversation_id: Option<String>, raw: Value) -> Value {
+    let im_dir = data_dir.join("im");
+    let _ = std::fs::create_dir_all(&im_dir);
+    let db_path = im_dir.join("lark-cache.sqlite");
+    let file_path = im_dir.join("lark-credentials.json");
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| data_dir.to_path_buf());
+    let cli_config_path = home.join(".lark-cli").join("config.json");
+
+    let mut map = match raw {
+        Value::Object(m) => m,
+        _ => serde_json::Map::new(),
+    };
+    map.insert("action".to_string(), json!(action));
+    if let Some(cid) = conversation_id
+        && !cid.is_empty()
+        && !map.contains_key("conversationId")
+    {
+        map.insert("conversationId".to_string(), json!(cid));
+    }
+    if !map.contains_key("dataDir") {
+        map.insert("dataDir".to_string(), json!(im_dir.display().to_string()));
+    }
+    if !map.contains_key("dbPath") {
+        map.insert("dbPath".to_string(), json!(db_path.display().to_string()));
+    }
+    if !map.contains_key("filePath") {
+        map.insert("filePath".to_string(), json!(file_path.display().to_string()));
+    }
+    if !map.contains_key("cliConfigPath") {
+        map.insert(
+            "cliConfigPath".to_string(),
+            json!(cli_config_path.display().to_string()),
+        );
+    }
+
+    let saved = channel_lark::credentials::load_credentials(&file_path.display().to_string());
+    let region = map
+        .get("region")
+        .and_then(Value::as_str)
+        .or_else(|| saved.get("region").and_then(Value::as_str))
+        .unwrap_or("lark")
+        .to_string();
+    if !map.contains_key("apiOrigin") {
+        map.insert(
+            "apiOrigin".to_string(),
+            json!(channel_lark::auth_bridge::default_api_origin(&region)),
+        );
+    }
+    if !map.contains_key("accountsOrigin") {
+        map.insert(
+            "accountsOrigin".to_string(),
+            json!(channel_lark::auth_bridge::default_accounts_origin(&region)),
+        );
+    }
+    if !map.contains_key("selfOpenId")
+        && let Some(oid) = saved
+            .get("openId")
+            .or_else(|| saved.get("selfOpenId"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+    {
+        map.insert("selfOpenId".to_string(), json!(oid));
+    }
+    if !map.contains_key("selfAvatarUrl")
+        && let Some(url) = saved
+            .get("avatarUrl")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+    {
+        map.insert("selfAvatarUrl".to_string(), json!(url));
+    }
+    Value::Object(map)
+}
+
 async fn handle_im_request(
     State(state): State<Arc<DaemonState>>,
     Extension(UdsLocalOrigin(is_uds)): Extension<UdsLocalOrigin>,
     headers: HeaderMap,
     Json(req): Json<ImActionRequest>,
 ) -> Response {
-    if let Err(resp) = authenticate(&state, &headers, is_uds) {
-        return *resp;
-    }
+    let principal = match authenticate(&state, &headers, is_uds) {
+        Ok(p) => p,
+        Err(resp) => return *resp,
+    };
     let payload = req.payload.unwrap_or_else(|| json!({}));
     match req.action.as_str() {
         "queue.enqueue" => {
@@ -982,12 +1061,27 @@ async fn handle_im_request(
                         .into_response(),
                 }
             } else {
-                Json(json!({
-                    "ok": true,
-                    "action": other,
-                    "accounts": state.mesh.store.list_im_connections().unwrap_or_default(),
-                }))
-                .into_response()
+                let enriched = enrich_lark_payload(&state.data_dir, other, req.conversation_id, payload);
+                let op = if other.starts_with("bridge.")
+                    || other.starts_with("stickers.")
+                    || other.starts_with("task.")
+                    || other == "media.stageClipboard"
+                    || other == "media.prepareDownload"
+                    || other == "media.formatUrl"
+                    || other == "conversations.syncAndApplyPrefs"
+                {
+                    "im_bridge.request"
+                } else {
+                    "lark.request"
+                };
+                match state.mesh.dispatch_operation(&principal, op, enriched).await {
+                    Ok(data) => Json(json!({ "ok": true, "data": data })).into_response(),
+                    Err(err) => (
+                        err.status_code(),
+                        Json(json!({ "ok": false, "error": err.to_string() })),
+                    )
+                        .into_response(),
+                }
             }
         }
     }

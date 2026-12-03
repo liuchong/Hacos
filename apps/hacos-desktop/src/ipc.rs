@@ -34,6 +34,7 @@ pub const BRIDGE_INIT_SCRIPT: &str = r#"
     invoke: (spec) => sendRpc('http', spec || {}),
     udsCall: (channel, method, payload) => sendRpc('uds', { channel, method, payload: payload || {} }),
     openDeepLink: (uri) => sendRpc('deeplink', { uri }),
+    openExternal: (url) => sendRpc('open_external', { url }),
     notify: (opts) => sendRpc('notify', opts || {}),
   };
 })();
@@ -177,6 +178,24 @@ impl DesktopBridgeRouter {
                 match parse_deep_link(uri) {
                     Some(parsed_link) => serde_json::to_value(parsed_link).map_err(Into::into),
                     None => Err(anyhow!("unrecognized deep link: {uri}")),
+                }
+            }
+            "open_external" => {
+                let url = args["url"].as_str().unwrap_or("").trim();
+                if !(url.starts_with("https://") || url.starts_with("http://")) {
+                    Err(anyhow!("blocked external url scheme"))
+                } else {
+                    #[cfg(target_os = "macos")]
+                    let cmd_res = std::process::Command::new("open").arg(url).spawn();
+                    #[cfg(target_os = "linux")]
+                    let cmd_res = std::process::Command::new("xdg-open").arg(url).spawn();
+                    #[cfg(target_os = "windows")]
+                    let cmd_res = std::process::Command::new("cmd")
+                        .args(["/C", "start", "", url])
+                        .spawn();
+                    cmd_res
+                        .map(|_| json!({ "opened": true }))
+                        .map_err(|e| anyhow!("failed opening url: {e}"))
                 }
             }
             other => Err(anyhow!("unknown IPC kind: {other}")),

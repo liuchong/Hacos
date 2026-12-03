@@ -1,7 +1,6 @@
 (module hacos.app.im.screen
-  (import "elide/core" signal)
-  (import "elide/dom" Show For)
-  (import "elide/virtual" VirtualList)
+  (import "elide/core" signal on-cleanup)
+  (import "elide/dom" Show For on-mount)
   (import "./policy.eli"
     compute-visible-unread-count
     mark-conversation-local-read
@@ -13,10 +12,30 @@
     fail-optimistic-message
     retry-optimistic-message
     rollback-optimistic-message)
+  (import "./icons.elx"
+    ImArrowDownIcon ImArrowUpIcon ImBellIcon ImBellOffIcon ImBroomIcon ImCheckAllIcon ImPinIcon ImLarkLogoIcon)
+  (import "./avatar.elx" ImAvatarElx ImEntityBadgeElx ImChatTagBadgeElx ImExternalBadgeElx)
+  (import "./im-sidebar.elx" ImSidebarElx)
+  (import "./connect-dialog.elx" LarkConnectDialogElx)
   (import "./message-content.elx" ImMessageContentElx)
   (import "./composer.elx" ImComposerElx)
   (import "./thread-pane.elx" ImThreadPaneElx)
   (import "./inline-ai.elx" ImInlineAiCardElx)
+
+  (defconst OPEN_STATE_KEY "hacos:im:last-open-conv")
+  (defconst STEALTH_KEY "hacos:im:stealth-read")
+
+  (defun ls-get (key fallback)
+    (try
+      (let ((ls (if (nullish? globalThis/localStorage) undefined globalThis/localStorage)))
+        (if ls (or (js-call ls :getItem key) fallback) fallback))
+      (catch _e fallback)))
+
+  (defun ls-set (key val)
+    (try
+      (let ((ls (if (nullish? globalThis/localStorage) undefined globalThis/localStorage)))
+        (when ls (js-call ls :setItem key (str val))))
+      (catch _e nil)))
 
   (defconst DEFAULT_CONVERSATIONS
     (js-array
@@ -24,52 +43,165 @@
         :channel "lark"
         :conversationId "oc_hacos_dev"
         :title "Hacos 研发协作群"
+        :type "group"
+        :chatTag "department"
+        :userCount 8
+        :botCount 1
+        :agentCount 1
         :unreadCount 2
         :muted false
         :pinned t
-        :lastPreview "守护进程与前端工作台已就绪。")
+        :timeLabel "09:32"
+        :lastPreview "值班工程师：已确认工作台事件流与缓存正常。")
       (js-object
         :channel "lark"
         :conversationId "oc_hacos_release"
         :title "构建与发布频道"
+        :type "group"
+        :chatTag "tenant"
+        :userCount 16
+        :botCount 2
         :unreadCount 1
         :muted false
         :pinned false
-        :lastPreview "Nightly CI 全量验收通过。")))
+        :timeLabel "10:05"
+        :lastPreview "Release Bot：Nightly CI 全量验收通过。")
+      (js-object
+        :channel "lark"
+        :conversationId "oc_hacos_agent"
+        :title "代码评审助手"
+        :type "p2p"
+        :p2pTargetKind "agent"
+        :unreadCount 0
+        :muted false
+        :pinned false
+        :timeLabel "昨天"
+        :lastPreview "待审核变更已完成静态与集成检查。")))
 
   (defconst DEFAULT_MESSAGES_MAP
     (js-object
       :oc_hacos_dev (js-array
                       (js-object
-                        :id "im-1" :channel "lark" :kind "text" :author "架构助手" :isBot t :timeLabel "09:30"
+                        :id "im-1" :channel "lark" :kind "text" :author "架构助手" :senderKind "agent" :isBot t :timeLabel "09:30"
                         :text "工作台守护进程与前端路由状态正常。[DONE]"
                         :threadReplyCount 1
-                        :reactions (js-array (js-object :code "THUMBSUP" :count 3 :reacted t)))
+                        :reactions (js-array
+                                     (js-object :code "THUMBSUP" :count 3 :reacted t :users (js-array "林墨" "陈默" "架构助手"))
+                                     (js-object :code "LGTM" :count 1 :reacted false :users (js-array "值班工程师"))))
                       (js-object
-                        :id "im-2" :channel "lark" :kind "text" :author "值班工程师" :timeLabel "09:32"
+                        :id "im-2" :channel "lark" :kind "text" :author "值班工程师" :senderKind "human" :timeLabel "09:32"
                         :text "[THUMBSUP][APPLAUSE]"
                         :docCard (js-object
                                    :token "doc_arch_01" :docType "docx" :title "系统设计与架构说明"
-                                   :safeUrl "" :displayUrl "docs/design/01-architecture-and-runtime.md" :canPreview false)))
+                                   :safeUrl "" :displayUrl "docs/design/01-architecture-and-runtime.md" :canPreview false))
+                      (js-object
+                        :id "im-2b" :channel "lark" :kind "text" :author "我" :mine t :senderKind "human" :timeLabel "09:34"
+                        :text "收到，本地客户端已经接通实时通道，右侧可以直接用 AI 助手做零外发总结。"
+                        :quote (js-object :messageId "im-1" :senderName "架构助手" :preview "工作台守护进程与前端路由状态正常。")))
       :oc_hacos_release (js-array
                           (js-object
-                            :id "im-3" :channel "lark" :kind "markdown" :author "Release Bot" :isBot t :timeLabel "10:05"
-                            :text "## Nightly 验收\n- Cargo Clippy 零警告\n- Eliscript 组件单测全绿"))))
+                            :id "im-3" :channel "lark" :kind "markdown" :author "Release Bot" :senderKind "bot" :isBot t :timeLabel "10:05"
+                            :text "## Nightly 验收\n- Cargo Clippy 零警告\n- Eliscript 组件单测全绿"))
+      :oc_hacos_agent (js-array
+                        (js-object
+                          :id "im-4" :channel "lark" :kind "text" :author "代码评审助手" :senderKind "agent" :isBot t :timeLabel "昨天"
+                          :text "随时可以把群里的长讨论右键引用到右侧 AI 助手，不会自动往群里发消息。"))))
 
   (defconst DEFAULT_MEMBERS
     (js-array
       (js-object :kind "all" :userId "all" :displayName "所有人" :subtitle "通知群内全体成员")
-      (js-object :kind "bot" :userId "bot_hacos" :displayName "Hacos Bot" :subtitle "本地研发协同助手")
+      (js-object :kind "agent" :userId "agent_hacos" :displayName "代码评审助手" :subtitle "本地研发协同智能体")
+      (js-object :kind "bot" :userId "bot_hacos" :displayName "Release Bot" :subtitle "自动化构建机器人")
       (js-object :kind "human" :userId "u_lead" :displayName "项目维护者" :subtitle "Rust & Eliscript")))
 
+  (defun format-member-summary (conv)
+    (if (or (nullish? conv) (= (get conv :type) "p2p"))
+      ""
+      (let ((parts (js-array)))
+        (when (> (or (get conv :userCount) 0) 0)
+          (js-call parts :push (str (get conv :userCount) "人")))
+        (when (> (or (get conv :botCount) 0) 0)
+          (js-call parts :push (str (get conv :botCount) "机器人")))
+        (when (> (or (get conv :agentCount) 0) 0)
+          (js-call parts :push (str (get conv :agentCount) "智能体")))
+        (if (> (js-length parts) 0)
+          (js-call parts :join " · ")
+          (if (> (or (get conv :participantCount) 0) 0)
+            (str (get conv :participantCount) "成员")
+            "")))))
+
+  (defun normalize-remote-conv (raw)
+    (js-object
+      :channel "lark"
+      :conversationId (or (get raw :conversationId) (get raw :chat_id) (get raw :id) "")
+      :title (or (get raw :title) (get raw :name) "飞书会话")
+      :type (or (get raw :type) (get raw :chatType) "group")
+      :avatarUrl (get raw :avatarUrl)
+      :p2pTargetKind (get raw :p2pTargetKind)
+      :chatTag (get raw :chatTag)
+      :external (not (not (get raw :external)))
+      :userCount (get raw :userCount)
+      :botCount (get raw :botCount)
+      :agentCount (get raw :agentCount)
+      :participantCount (get raw :participantCount)
+      :unreadCount (or (get raw :unreadCount) 0)
+      :muted (not (not (get raw :muted)))
+      :pinned (not (not (get raw :pinned)))
+      :timeLabel (or (get raw :timeLabel) "")
+      :lastPreview (or (get raw :lastMessagePreview) (get raw :lastPreview) "")))
+
+  (defun normalize-remote-msg (raw)
+    (let* ((ts (or (get raw :createdAt) 0))
+           (tlabel (or (get raw :timeLabel)
+                       (if (> ts 0)
+                         (try (js-call (new globalThis/Date ts) :toLocaleTimeString (js-array) (js-object :hour "2-digit" :minute "2-digit"))
+                              (catch _e ""))
+                         ""))))
+      (js-object
+        :id (or (get raw :messageId) (get raw :id) "")
+        :channel "lark"
+        :kind (or (get raw :kind) "text")
+        :status (get raw :status)
+        :mine (not (not (get raw :mine)))
+        :author (or (get raw :senderName) (get raw :author) (if (get raw :mine) "我" "成员"))
+        :avatarUrl (or (get raw :senderAvatarUrl) (get raw :avatarUrl))
+        :senderKind (or (get raw :senderKind) (if (get raw :isBot) "bot" "human"))
+        :isBot (or (get raw :isBot) (= (get raw :senderKind) "bot") (= (get raw :senderKind) "agent"))
+        :timeLabel tlabel
+        :text (or (get raw :text) "")
+        :quote (get raw :quote)
+        :quoteChain (get raw :quoteChain)
+        :reactions (or (get raw :reactions) (js-array))
+        :card (get raw :card)
+        :post (get raw :post)
+        :docCard (get raw :docCard)
+        :media (get raw :media)
+        :audio (get raw :audio)
+        :pinned (not (not (get raw :pinned)))
+        :threadReplyCount (or (get raw :threadReplyCount) 0))))
+
+  (defun copy-text-safe (txt)
+    (try
+      (let ((nav (if (nullish? globalThis/navigator) undefined globalThis/navigator)))
+        (when (and nav (get nav :clipboard) (= (value-type (get (get nav :clipboard) :writeText)) "function"))
+          (js-call (get nav :clipboard) :writeText (str (or txt "")))))
+      (catch _e nil)))
+
   (defun ImChatScreenElx (props)
-    (let* ((convs-pair (signal (or (get props :initialConversations) DEFAULT_CONVERSATIONS)))
+    (let* ((has-fixture (not (nullish? (get props :initialConversations))))
+           (client (get props :client))
+           (convs-pair (signal (or (get props :initialConversations) DEFAULT_CONVERSATIONS)))
            (conversations (aref convs-pair 0))
            (set-conversations (aref convs-pair 1))
-           (active-id-pair (signal (or (get props :initialConversationId)
-                                       (and (> (js-length (funcall conversations)) 0)
-                                            (get (aref (funcall conversations) 0) :conversationId))
-                                       "oc_hacos_dev")))
+           (saved-cid (if has-fixture "" (ls-get OPEN_STATE_KEY "")))
+           (init-cid (or (get props :initialConversationId)
+                         (when (and (> (js-length saved-cid) 0)
+                                    (js-call (funcall conversations) :some (lambda (c) (= (get c :conversationId) saved-cid))))
+                           saved-cid)
+                         (and (> (js-length (funcall conversations)) 0)
+                              (get (aref (funcall conversations) 0) :conversationId))
+                         "oc_hacos_dev"))
+           (active-id-pair (signal init-cid))
            (active-conv-id (aref active-id-pair 0))
            (set-active-conv-id (aref active-id-pair 1))
            (msgs-map-pair (signal (or (get props :initialMessagesByConversation) DEFAULT_MESSAGES_MAP)))
@@ -96,13 +228,116 @@
            (quotes-pair (signal (or (get props :initialQuotedMessages) (js-array))))
            (quoted-msgs (aref quotes-pair 0))
            (set-quoted-msgs (aref quotes-pair 1))
+           (reply-pair (signal nil))
+           (reply-target (aref reply-pair 0))
+           (set-reply-target (aref reply-pair 1))
+           (stealth-pair (signal (= (ls-get STEALTH_KEY "false") "true")))
+           (stealth-read (aref stealth-pair 0))
+           (set-stealth-read (aref stealth-pair 1))
+           (connect-open-pair (signal false))
+           (connect-open (aref connect-open-pair 0))
+           (set-connect-open (aref connect-open-pair 1))
+           (acct-pair (signal (js-object :connected false :region "lark" :authMode "bot" :displayName "")))
+           (account (aref acct-pair 0))
+           (set-account (aref acct-pair 1))
+           (cfg-pair (signal (js-object :appId "" :region "lark" :hasAppSecret false)))
+           (lark-config (aref cfg-pair 0))
+           (set-lark-config (aref cfg-pair 1))
+           (ctx-pair (signal nil))
+           (msg-ctx-menu (aref ctx-pair 0))
+           (set-msg-ctx-menu (aref ctx-pair 1))
+           (hi-pair (signal nil))
+           (highlighted-id (aref hi-pair 0))
+           (set-highlighted-id (aref hi-pair 1))
+           (flash-pair (signal nil))
+           (flash-unread-id (aref flash-pair 0))
+           (set-flash-unread-id (aref flash-pair 1))
+           (scroll-el nil)
+           (jump-bot-pair (signal false))
+           (show-jump-bottom (aref jump-bot-pair 0))
+           (set-show-jump-bottom (aref jump-bot-pair 1))
+
+           (live-ready (or (not (nullish? (get props :client)))
+                           (and (not (nullish? globalThis/window))
+                                (not (nullish? (get globalThis/window :__HACOS_BRIDGE__))))
+                           (and (not (nullish? globalThis/window))
+                                (not (nullish? (get globalThis/window :location)))
+                                (or (= (get (get globalThis/window :location) :protocol) "http:")
+                                    (= (get (get globalThis/window :location) :protocol) "https:")))))
+
+           (call-im (lambda (action payload &optional conv-id)
+                      (when (and live-ready client (= (value-type (get client :imRequest)) "function"))
+                        (js-call client :imRequest
+                          (js-object :action action :conversationId conv-id :payload (or payload (js-object)))))))
+
+           (unwrap-im-res (lambda (res)
+                            (when (and res (= (get res :ok) false))
+                              (throw (new globalThis/Error (or (get res :error) "飞书请求失败"))))
+                            (or (and res (get res :data)) res)))
+
+           (refresh-messages (lambda (cid)
+                               (when (and (not has-fixture) (get (funcall account) :connected) cid)
+                                 (let ((p (funcall call-im "messages.listAndSync" (js-object :conversationId cid :limit 50) cid)))
+                                   (when p
+                                     (js-call
+                                       (js-call p :then (lambda (res)
+                                         (let* ((d (or (and res (get res :data)) res))
+                                                (raw-list (and d (get d :messages))))
+                                           (when (Array/isArray raw-list)
+                                             (let ((next-map (Object/assign (js-object) (funcall msgs-by-conv))))
+                                               (Reflect/set next-map cid (js-call raw-list :map normalize-remote-msg))
+                                               (funcall set-msgs-by-conv next-map))))))
+                                       :catch (lambda (_e) nil)))))))
+
+           (refresh-conversations (lambda ()
+                                    (when (and (not has-fixture) client)
+                                      (let ((p (funcall call-im "sync.listConversations" (js-object))))
+                                        (when p
+                                          (js-call
+                                            (js-call p :then (lambda (res)
+                                              (let* ((d (or (and res (get res :data)) res))
+                                                     (raw-list (and d (get d :conversations))))
+                                                (when (and (Array/isArray raw-list) (> (js-length raw-list) 0))
+                                                  (let ((norm (js-call raw-list :map normalize-remote-conv)))
+                                                    (funcall set-conversations norm)
+                                                    (let ((cur-id (funcall active-conv-id)))
+                                                      (unless (js-call norm :some (lambda (c) (= (get c :conversationId) cur-id)))
+                                                        (let ((first-id (get (aref norm 0) :conversationId)))
+                                                          (funcall set-active-conv-id first-id)
+                                                          (funcall refresh-messages first-id)))))))))
+                                            :catch (lambda (_e) nil)))))))
+
+           (hydrate-account (lambda ()
+                              (when (and (not has-fixture) client)
+                                (let ((p-cfg (funcall call-im "creds.configSummary" (js-object)))
+                                      (p-st (funcall call-im "auth.status" (js-object))))
+                                  (when p-cfg
+                                    (js-call
+                                      (js-call p-cfg :then (lambda (res)
+                                        (let ((d (or (and res (get res :data)) res)))
+                                          (when d (funcall set-lark-config d)))))
+                                      :catch (lambda (_e) nil)))
+                                  (when p-st
+                                    (js-call
+                                      (js-call p-st :then (lambda (res)
+                                        (let ((d (or (and res (get res :data)) res)))
+                                          (when d
+                                            (funcall set-account (js-object
+                                              :connected (not (not (get d :connected)))
+                                              :region (or (get d :region) "lark")
+                                              :authMode (or (get d :authMode) "bot")
+                                              :displayName (or (get d :displayName) (get d :botName) "")
+                                              :avatarUrl (get d :avatarUrl)))
+                                            (when (get d :connected)
+                                              (funcall refresh-conversations))))))
+                                      :catch (lambda (_e) nil)))))))
 
            (sorted-convs (lambda ()
                            (let* ((q (js-call (js-call (funcall search-query) :trim) :toLowerCase))
                                   (filtered (js-call (funcall conversations) :filter (lambda (c)
                                               (or (= (js-length q) 0)
                                                   (js-call (js-call (str (or (get c :title) "")) :toLowerCase) :includes q)
-                                                  (js-call (js-call (str (or (get c :conversationId) "")) :toLowerCase) :includes q))))))
+                                                  (js-call (js-call (str (or (get c :lastPreview) "")) :toLowerCase) :includes q))))))
                              (js-call (js-call filtered :slice) :sort
                                (lambda (a b)
                                  (if (and (get a :pinned) (not (get b :pinned))) -1
@@ -122,41 +357,113 @@
                                       :id (get q-it :clientId)
                                       :channel (or (get q-it :channel) "lark")
                                       :kind (or (get q-it :kind) "text")
+                                      :mine t
                                       :author "我"
                                       :timeLabel "刚刚"
                                       :text (get q-it :text)
+                                      :quote (get q-it :quote)
                                       :deliveryState (get q-it :status))))))))
+           (derived-topics (lambda ()
+                             (let ((out (js-array))
+                                   (mmap (funcall msgs-by-conv)))
+                               (js-call (funcall conversations) :forEach (lambda (c)
+                                 (let* ((cid (get c :conversationId))
+                                        (mlist (or (aref mmap cid) (js-array))))
+                                   (js-call mlist :forEach (lambda (m)
+                                     (when (> (or (get m :threadReplyCount) 0) 0)
+                                       (let* ((reps (or (aref (funcall thread-replies-map) (get m :id)) (js-array)))
+                                              (last-r (when (> (js-length reps) 0) (aref reps (- (js-length reps) 1)))))
+                                         (js-call out :push (js-object
+                                           :threadId (get m :id)
+                                           :conversationId cid
+                                           :conversationTitle (get c :title)
+                                           :author (get m :author)
+                                           :rootText (get m :text)
+                                           :latestText (when last-r (get last-r :text))
+                                           :replyCount (Math/max (or (get m :threadReplyCount) 0) (js-length reps))
+                                           :unreadCount (funcall thread-unread)
+                                           :timeLabel (get m :timeLabel)
+                                           :rootMessage m)))))))))
+                               out)))
 
            (select-conversation (lambda (cid)
                                   (funcall set-active-conv-id cid)
                                   (funcall set-active-thread-root nil)
-                                  (funcall set-conversations (mark-conversation-local-read (funcall conversations) cid))))
+                                  (funcall set-reply-target nil)
+                                  (funcall set-msg-ctx-menu nil)
+                                  (unless has-fixture (ls-set OPEN_STATE_KEY cid))
+                                  (unless (funcall stealth-read)
+                                    (funcall set-conversations (mark-conversation-local-read (funcall conversations) cid)))
+                                  (funcall refresh-messages cid)))
+
+           (scroll-to-bottom (lambda ()
+                               (when scroll-el
+                                 (put scroll-el :scrollTop (get scroll-el :scrollHeight))
+                                 (funcall set-show-jump-bottom false))))
+
+           (jump-to-message (lambda (mid)
+                              (when (and mid scroll-el)
+                                (let ((target (js-call scroll-el :querySelector (str "[data-im-message-id=\"" mid "\"]"))))
+                                  (when (and target (= (value-type (get target :scrollIntoView)) "function"))
+                                    (js-call target :scrollIntoView (js-object :behavior "smooth" :block "center"))))
+                                (funcall set-highlighted-id mid)
+                                (globalThis/setTimeout (lambda () (funcall set-highlighted-id nil)) 1600))))
+
+           (jump-to-first-unread (lambda ()
+                                   (let* ((conv (funcall active-conv))
+                                          (u (or (and conv (get conv :unreadCount)) 0))
+                                          (msgs (funcall active-messages))
+                                          (idx (Math/max 0 (- (js-length msgs) (Math/max 1 u))))
+                                          (first-msg (aref msgs idx)))
+                                     (when first-msg
+                                       (let ((mid (get first-msg :id)))
+                                         (funcall jump-to-message mid)
+                                         (funcall set-flash-unread-id mid)
+                                         (globalThis/setTimeout (lambda () (funcall set-flash-unread-id nil)) 1800))))))
+
            (dispatch-send (lambda (payload)
                             (let* ((cid (funcall active-conv-id))
                                    (res (enqueue-optimistic-message (funcall queue)
                                           (Object/assign (js-object :conversationId cid) payload)))
                                    (entry (get res :entry))
                                    (client-id (get entry :clientId))
-                                   (send-fn (get props :onSendMessage)))
+                                   (send-fn (get props :onSendMessage))
+                                   (append-msg (lambda (sid)
+                                                 (funcall set-queue (ack-optimistic-message (funcall queue) client-id sid))
+                                                 (let ((next-map (Object/assign (js-object) (funcall msgs-by-conv)))
+                                                       (cur-list (or (aref (funcall msgs-by-conv) cid) (js-array))))
+                                                   (Reflect/set next-map cid
+                                                     (js-call cur-list :concat
+                                                       (js-array (js-object
+                                                                   :id sid :channel (or (get payload :channel) "lark")
+                                                                   :kind (or (get payload :kind) "text")
+                                                                   :mine t :author "我" :timeLabel "刚刚"
+                                                                   :text (get payload :text)
+                                                                   :quote (get payload :quote)))))
+                                                   (funcall set-msgs-by-conv next-map))
+                                                 (globalThis/setTimeout scroll-to-bottom 30))))
                               (funcall set-queue (get res :queue))
-                              (when (= (value-type send-fn) "function")
-                                (js-call
-                                  (Promise/resolve (funcall send-fn (Object/assign (js-object :conversationId cid :clientId client-id) payload)))
-                                  :then (lambda (ack-res)
-                                          (let ((sid (or (and ack-res (get ack-res :messageId)) (str "srv-" client-id))))
-                                            (funcall set-queue (ack-optimistic-message (funcall queue) client-id sid))
-                                            (let ((next-map (Object/assign (js-object) (funcall msgs-by-conv)))
-                                                  (cur-list (or (aref (funcall msgs-by-conv) cid) (js-array))))
-                                              (Reflect/set next-map cid
-                                                (js-call cur-list :concat
-                                                  (js-array (js-object
-                                                              :id sid :channel (or (get payload :channel) "lark")
-                                                              :kind (or (get payload :kind) "text")
-                                                              :author "我" :timeLabel "刚刚" :text (get payload :text)))))
-                                              (funcall set-msgs-by-conv next-map))))
-                                  :catch (lambda (err)
-                                           (funcall set-queue
-                                             (fail-optimistic-message (funcall queue) client-id (or (and err (get err :message)) (str err))))))))))
+                              (cond
+                                ((= (value-type send-fn) "function")
+                                  (js-call
+                                    (js-call
+                                      (Promise/resolve (funcall send-fn (Object/assign (js-object :conversationId cid :clientId client-id) payload)))
+                                      :then (lambda (ack-res) (funcall append-msg (or (and ack-res (get ack-res :messageId)) (str "srv-" client-id)))))
+                                    :catch (lambda (err) (funcall set-queue (fail-optimistic-message (funcall queue) client-id (or (and err (get err :message)) (str err)))))))
+                                ((and (not has-fixture) (get (funcall account) :connected))
+                                  (let ((p (funcall call-im "sync.sendMessage"
+                                             (js-object :conversationId cid :kind (or (get payload :kind) "text") :text (get payload :text) :title (get payload :title) :replyToMessageId (get payload :replyToId))
+                                             cid)))
+                                    (if p
+                                      (js-call
+                                        (js-call p
+                                          :then (lambda (ack-res)
+                                                  (let ((d (funcall unwrap-im-res ack-res)))
+                                                    (funcall append-msg (or (and d (get d :messageId)) (str "srv-" client-id))))))
+                                        :catch (lambda (err) (funcall set-queue (fail-optimistic-message (funcall queue) client-id (or (and err (get err :message)) (str err))))))
+                                      (funcall append-msg (str "local-" client-id)))))
+                                (t (funcall append-msg (str "local-" client-id)))))))
+
            (retry-failed-item (lambda (client-id)
                                 (let ((item (js-call (funcall queue) :find (lambda (e) (= (get e :clientId) client-id)))))
                                   (when item
@@ -164,21 +471,30 @@
                                     (let ((send-fn (get props :onSendMessage)))
                                       (when (= (value-type send-fn) "function")
                                         (js-call
-                                          (Promise/resolve (funcall send-fn item))
-                                          :then (lambda (ack-res)
-                                                  (let ((sid (or (and ack-res (get ack-res :messageId)) (str "srv-" client-id))))
-                                                    (funcall set-queue (ack-optimistic-message (funcall queue) client-id sid))))
+                                          (js-call
+                                            (Promise/resolve (funcall send-fn item))
+                                            :then (lambda (ack-res)
+                                                    (funcall set-queue (ack-optimistic-message (funcall queue) client-id (or (and ack-res (get ack-res :messageId)) (str "srv-" client-id))))))
                                           :catch (lambda (err)
-                                                   (funcall set-queue
-                                                     (fail-optimistic-message (funcall queue) client-id (or (and err (get err :message)) (str err))))))))))))
+                                                   (funcall set-queue (fail-optimistic-message (funcall queue) client-id (or (and err (get err :message)) (str err))))))))))))
+
            (add-quote (lambda (msg)
                         (let ((exists (js-call (funcall quoted-msgs) :some (lambda (q) (= (get q :id) (get msg :id))))))
                           (unless exists
                             (funcall set-quoted-msgs (js-call (funcall quoted-msgs) :concat (js-array msg)))))
                         (funcall set-inline-ai-open t)))
+
+           (fire-im (lambda (action payload &optional conv-id)
+                      (let ((p (funcall call-im action payload conv-id)))
+                        (when p
+                          (js-call p :catch (lambda (_e) nil))))))
+
            (toggle-reaction (lambda (msg-id emoji-code)
                               (let* ((cid (funcall active-conv-id))
                                      (cur-list (or (aref (funcall msgs-by-conv) cid) (js-array)))
+                                     (target-msg (js-call cur-list :find (lambda (m) (= (get m :id) msg-id))))
+                                     (existing-rx (and target-msg (js-call (or (get target-msg :reactions) (js-array)) :find (lambda (r) (= (get r :code) emoji-code)))))
+                                     (should-add (not (and existing-rx (get existing-rx :reacted))))
                                      (updated (js-call cur-list :map (lambda (m)
                                                 (if (not (= (get m :id) msg-id))
                                                   m
@@ -192,158 +508,265 @@
                                                                              :reacted (not (get r :reacted))
                                                                              :count (Math/max 0 (+ (get r :count) (if (get r :reacted) -1 1)))))
                                                                          r)))
-                                                                     (js-call rxs :concat (js-array (js-object :code emoji-code :count 1 :reacted t))))))
+                                                                     (js-call rxs :concat (js-array (js-object :code emoji-code :count 1 :reacted t :users (js-array "我")))))))
                                                     (Object/assign (js-object) m (js-object :reactions next-rxs))))))))
                                 (let ((next-map (Object/assign (js-object) (funcall msgs-by-conv))))
                                   (Reflect/set next-map cid updated)
-                                  (funcall set-msgs-by-conv next-map)))
-                              (when (= (value-type (get props :onToggleReaction)) "function")
-                                (js-call props :onToggleReaction msg-id emoji-code))))
-           (send-thread-reply (lambda (root-id text-val)
+                                  (funcall set-msgs-by-conv next-map))
+                                (when (= (value-type (get props :onToggleReaction)) "function")
+                                  (js-call props :onToggleReaction msg-id emoji-code))
+                                (when (and (not has-fixture) (get (funcall account) :connected))
+                                  (funcall fire-im "reactions.toggle" (js-object :conversationId cid :messageId msg-id :emoji emoji-code :add should-add) cid)))))
+
+           (recall-message (lambda (msg-id)
+                             (let* ((cid (funcall active-conv-id))
+                                    (cur-list (or (aref (funcall msgs-by-conv) cid) (js-array)))
+                                    (updated (js-call cur-list :map (lambda (m)
+                                               (if (= (get m :id) msg-id)
+                                                 (Object/assign (js-object) m (js-object :status "recalled" :kind "recalled"))
+                                                 m))))
+                                    (next-map (Object/assign (js-object) (funcall msgs-by-conv))))
+                               (Reflect/set next-map cid updated)
+                               (funcall set-msgs-by-conv next-map))
+                             (when (and (not has-fixture) (get (funcall account) :connected))
+                               (funcall fire-im "conversations.recallMessage" (js-object :conversationId (funcall active-conv-id) :messageId msg-id) (funcall active-conv-id)))))
+
+           (send-thread-reply (lambda (root-id text-val &optional opts)
                                 (let* ((next-threads (Object/assign (js-object) (funcall thread-replies-map)))
                                        (cur-list (or (aref (funcall thread-replies-map) root-id) (js-array)))
-                                       (new-reply (js-object :id (str "thr-" (Date/now)) :channel "lark" :kind "text" :author "我" :timeLabel "刚刚" :text text-val)))
+                                       (new-reply (js-object :id (str "thr-" (Date/now)) :channel "lark" :kind "text" :mine t :author "我" :timeLabel "刚刚" :text text-val)))
                                   (Reflect/set next-threads root-id (js-call cur-list :concat (js-array new-reply)))
                                   (funcall set-thread-replies-map next-threads)
+                                  (when (and opts (get opts :alsoSendToChat))
+                                    (let* ((cid (funcall active-conv-id))
+                                           (next-map (Object/assign (js-object) (funcall msgs-by-conv)))
+                                           (mlist (or (aref (funcall msgs-by-conv) cid) (js-array))))
+                                      (Reflect/set next-map cid (js-call mlist :concat (js-array new-reply)))
+                                      (funcall set-msgs-by-conv next-map)))
                                   (when (= (value-type (get props :onSendThreadReply)) "function")
-                                    (js-call props :onSendThreadReply root-id text-val))))))
-      <div data-testid="im-chat-screen" class="hacos-im-screen">
-        <aside data-testid="im-sidebar" class="hacos-im-sidebar">
-          <div class="flex items-center justify-between gap-2 pb-2 border-b border-v2-border-border-muted">
-            <span class="text-xs font-semibold">飞书双轨协同</span>
-            <span class="hacos-badge">Lark</span>
-          </div>
-          <input
-            type="text"
-            data-testid="im-conv-search"
-            placeholder="搜索群聊或会话..."
-            class="hacos-input w-full mt-2"
-            value={(funcall search-query)}
-            onInput={(lambda (ev) (funcall set-search-query (get (get ev :target) :value)))}
-          />
-          <div class="flex-1 overflow-y-auto flex flex-col gap-1 mt-2" data-testid="im-conv-list">
-            <For each={(funcall sorted-convs)} key={(lambda (c _i) (get c :conversationId))}>
-              {(lambda (conv _i)
-                (let* ((cid (lambda () (get (conv) :conversationId)))
-                       (unread (lambda () (compute-visible-unread-count (conv))))
-                       (selected (lambda () (= (funcall cid) (funcall active-conv-id)))))
-                  <div
-                    data-testid={(str "im-conv-row-" (funcall cid))}
-                    class={(if (funcall selected) "hacos-im-conv-row active" "hacos-im-conv-row")}
-                  >
-                    <button
-                      type="button"
-                      data-testid={(str "im-conv-select-" (funcall cid))}
-                      class="w-full text-left"
-                      onClick={(lambda (_ev) (funcall select-conversation (funcall cid)))}
-                    >
-                      <div class="flex items-center justify-between gap-1">
-                        <span class="truncate text-xs font-medium">{(get (conv) :title)}</span>
-                        <Show when={(> (funcall unread) 0)}>
-                          <span data-testid={(str "im-unread-" (funcall cid))} data-unread-count={(str (funcall unread))} class="hacos-badge hacos-badge-accent">
-                            {(funcall unread)}
-                          </span>
-                        </Show>
-                      </div>
-                      <div class="truncate text-[10.5px] opacity-70">{(or (get (conv) :lastPreview) "")}</div>
-                    </button>
-                    <div class="flex items-center gap-1 mt-1">
-                      <button
-                        type="button"
-                        data-testid={(str "im-conv-pin-" (funcall cid))}
-                        class="hacos-btn hacos-btn-ghost hacos-btn-xs"
-                        onClick={(lambda (_ev) (funcall set-conversations (toggle-conversation-pin (funcall conversations) (funcall cid))))}
-                      >{(if (get (conv) :pinned) "取消置顶" "置顶")}</button>
-                      <button
-                        type="button"
-                        data-testid={(str "im-conv-mute-" (funcall cid))}
-                        class="hacos-btn hacos-btn-ghost hacos-btn-xs"
-                        onClick={(lambda (_ev) (funcall set-conversations (toggle-conversation-mute (funcall conversations) (funcall cid))))}
-                      >{(if (get (conv) :muted) "取消静音" "静音")}</button>
-                    </div>
-                  </div>))}
-            </For>
-          </div>
-        </aside>
+                                    (js-call props :onSendThreadReply root-id text-val)))))
+
+           (toggle-pin (lambda (cid)
+                         (let* ((target (js-call (funcall conversations) :find (lambda (c) (= (get c :conversationId) cid))))
+                                (next-pin (not (and target (get target :pinned)))))
+                           (funcall set-conversations (toggle-conversation-pin (funcall conversations) cid))
+                           (when (and (not has-fixture) (get (funcall account) :connected))
+                             (funcall fire-im "conversations.setPinned" (js-object :conversationId cid :pinned next-pin) cid)))))
+
+           (toggle-mute (lambda (cid)
+                          (let* ((target (js-call (funcall conversations) :find (lambda (c) (= (get c :conversationId) cid))))
+                                 (next-mute (not (and target (get target :muted)))))
+                            (funcall set-conversations (toggle-conversation-mute (funcall conversations) cid))
+                            (when (and (not has-fixture) (get (funcall account) :connected))
+                              (funcall fire-im "conversations.setMuted" (js-object :conversationId cid :muted next-mute) cid)))))
+
+           (clear-all-unread (lambda ()
+                               (funcall set-conversations
+                                 (js-call (funcall conversations) :map (lambda (c)
+                                   (Object/assign (js-object) c (js-object :unreadCount 0)))))))
+
+           (sync-remote-read (lambda (cid)
+                               (funcall set-conversations (mark-conversation-local-read (funcall conversations) cid))
+                               (when (= (value-type (get props :onSyncRemoteRead)) "function")
+                                 (js-call props :onSyncRemoteRead cid)))))
+      (on-mount hydrate-account)
+      <div data-testid="im-chat-screen" class="hacos-im-screen" onClick={(lambda (_ev) (funcall set-msg-ctx-menu nil))}>
+        <ImSidebarElx
+          conversations={(funcall sorted-convs)}
+          topics={(funcall derived-topics)}
+          activeConversationId={(funcall active-conv-id)}
+          searchQuery={(funcall search-query)}
+          stealthRead={(funcall stealth-read)}
+          account={(funcall account)}
+          onSearchChange={(lambda (q) (funcall set-search-query q))}
+          onSelectConversation={select-conversation}
+          onSelectTopic={(lambda (tp)
+                           (funcall set-active-conv-id (get tp :conversationId))
+                           (funcall set-active-thread-root (get tp :rootMessage)))}
+          onTogglePin={toggle-pin}
+          onToggleMute={toggle-mute}
+          onToggleStealthRead={(lambda ()
+                                 (let ((next (not (funcall stealth-read))))
+                                   (funcall set-stealth-read next)
+                                   (ls-set STEALTH_KEY (if next "true" "false"))))}
+          onMarkLocalRead={(lambda (cid) (funcall set-conversations (mark-conversation-local-read (funcall conversations) cid)))}
+          onSyncRemoteRead={sync-remote-read}
+          onClearAllUnread={clear-all-unread}
+          onSyncAllRead={(lambda ()
+                           (funcall clear-all-unread)
+                           (when (= (value-type (get props :onSyncRemoteRead)) "function")
+                             (js-call props :onSyncRemoteRead (funcall active-conv-id))))}
+          onRefresh={refresh-conversations}
+          onOpenConnect={(lambda () (funcall set-connect-open t))}
+        />
 
         <section class="hacos-im-main">
-          <header class="flex items-center justify-between gap-2 border-b border-v2-border-border-muted pb-2">
-            <div class="flex items-center gap-2 min-w-0">
-              <span class="truncate text-xs font-semibold">{(or (and (funcall active-conv) (get (funcall active-conv) :title)) "飞书会话")}</span>
-              <Show when={(and (funcall active-conv) (get (funcall active-conv) :muted))}>
-                <span data-testid="im-active-muted-pill" class="hacos-badge">已静音</span>
+          <header class="hacos-im-chat-header">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <Show when={(not (nullish? (funcall active-conv)))}>
+                <ImAvatarElx
+                  name={(get (funcall active-conv) :title)}
+                  avatarUrl={(get (funcall active-conv) :avatarUrl)}
+                  entityKind={(get (funcall active-conv) :p2pTargetKind)}
+                  size={28}
+                  shape="rounded"
+                />
               </Show>
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="truncate text-[13.5px] font-semibold text-v2-text-text-base">
+                    {(or (and (funcall active-conv) (get (funcall active-conv) :title)) "飞书会话")}
+                  </span>
+                  <ImEntityBadgeElx kind={(and (funcall active-conv) (get (funcall active-conv) :p2pTargetKind))} compact={t} />
+                  <ImChatTagBadgeElx tag={(and (funcall active-conv) (get (funcall active-conv) :chatTag))} compact={t} />
+                  <ImExternalBadgeElx show={(and (funcall active-conv) (get (funcall active-conv) :external))} compact={t} />
+                  <Show when={(and (funcall active-conv) (get (funcall active-conv) :muted))}>
+                    <span data-testid="im-active-muted-pill" class="hacos-badge">已免打扰</span>
+                  </Show>
+                </div>
+                <Show when={(> (js-length (format-member-summary (funcall active-conv))) 0)}>
+                  <div class="text-[11px] text-v2-text-text-faint">{(format-member-summary (funcall active-conv))}</div>
+                </Show>
+              </div>
             </div>
-            <div class="flex items-center gap-1.5">
+
+            <div class="flex items-center gap-1">
               <button
                 type="button"
                 data-testid="im-local-clear-read"
-                class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+                title="清空本会话未读（仅本地）"
+                class="hacos-im-hdr-icon-btn"
                 onClick={(lambda (_ev) (funcall set-conversations (mark-conversation-local-read (funcall conversations) (funcall active-conv-id))))}
-              >标记本地已读</button>
+              >
+                <ImBroomIcon size={14} />
+              </button>
               <button
                 type="button"
                 data-testid="im-remote-sync-read"
-                class="hacos-btn hacos-btn-secondary hacos-btn-xs"
-                onClick={(lambda (_ev)
-                           (when (= (value-type (get props :onSyncRemoteRead)) "function")
-                             (js-call props :onSyncRemoteRead (funcall active-conv-id))))}
-              >同步飞书已读</button>
+                title="标记本会话已读（同步到飞书）"
+                class="hacos-im-hdr-icon-btn"
+                onClick={(lambda (_ev) (funcall sync-remote-read (funcall active-conv-id)))}
+              >
+                <ImCheckAllIcon size={14} />
+              </button>
+              <button
+                type="button"
+                title={(if (and (funcall active-conv) (get (funcall active-conv) :muted)) "取消免打扰" "消息免打扰")}
+                class="hacos-im-hdr-icon-btn"
+                onClick={(lambda (_ev) (funcall toggle-mute (funcall active-conv-id)))}
+              >
+                <Show when={(and (funcall active-conv) (get (funcall active-conv) :muted))} fallback={<ImBellIcon size={14} />}>
+                  <ImBellOffIcon size={14} />
+                </Show>
+              </button>
+              <button
+                type="button"
+                title={(if (and (funcall active-conv) (get (funcall active-conv) :pinned)) "取消置顶" "置顶会话")}
+                class={(if (and (funcall active-conv) (get (funcall active-conv) :pinned)) "hacos-im-hdr-icon-btn active" "hacos-im-hdr-icon-btn")}
+                onClick={(lambda (_ev) (funcall toggle-pin (funcall active-conv-id)))}
+              >
+                <ImPinIcon size={13} filled={(and (funcall active-conv) (get (funcall active-conv) :pinned))} />
+              </button>
               <button
                 type="button"
                 data-testid="im-toggle-inline-ai"
-                class={(if (funcall inline-ai-open) "hacos-btn hacos-btn-primary hacos-btn-xs" "hacos-btn hacos-btn-secondary hacos-btn-xs")}
+                class={(if (funcall inline-ai-open) "hacos-btn hacos-btn-primary hacos-btn-xs ml-1" "hacos-btn hacos-btn-secondary hacos-btn-xs ml-1")}
                 onClick={(lambda (_ev) (funcall set-inline-ai-open (not (funcall inline-ai-open))))}
-              >Inline AI 助手</button>
+              >AI 助手</button>
             </div>
           </header>
 
+          <Show when={(and (not has-fixture) (not (get (funcall account) :connected)))}>
+            <div data-testid="im-connect-banner" class="hacos-im-connect-banner">
+              <div class="flex items-center gap-2 min-w-0">
+                <ImLarkLogoIcon size={14} />
+                <span class="truncate text-[12px] text-v2-text-text-muted">当前为示例会话预览，连接你自己的飞书 / Lark 应用后将实时同步真实群聊与私聊。</span>
+              </div>
+              <button
+                type="button"
+                data-testid="im-banner-connect-btn"
+                class="hacos-btn hacos-btn-primary hacos-btn-xs shrink-0"
+                onClick={(lambda (_ev) (funcall set-connect-open t))}
+              >立即连接飞书</button>
+            </div>
+          </Show>
+
           <Show when={(> (js-length (js-call (funcall queue) :filter (lambda (q) (= (get q :status) "failed")))) 0)}>
-            <div data-testid="im-optimistic-queue-bar" class="mt-2 hacos-error-banner flex flex-col gap-1">
+            <div data-testid="im-optimistic-queue-bar" class="mx-4 mt-2 hacos-error-banner flex flex-col gap-1">
               <For each={(js-call (funcall queue) :filter (lambda (q) (= (get q :status) "failed")))} key={(lambda (q _i) (get q :clientId))}>
                 {(lambda (q _i)
                   <div class="flex items-center justify-between gap-2 text-xs">
                     <span>{(str "发送失败: " (get (q) :text) " (" (or (get (q) :error) "网络异常") ")")}</span>
                     <div class="flex items-center gap-1">
-                      <button
-                        type="button"
-                        data-testid={(str "im-retry-" (get (q) :clientId))}
-                        class="hacos-btn hacos-btn-secondary hacos-btn-xs"
-                        onClick={(lambda (_ev) (funcall retry-failed-item (get (q) :clientId)))}
-                      >重试</button>
-                      <button
-                        type="button"
-                        data-testid={(str "im-rollback-" (get (q) :clientId))}
-                        class="hacos-btn hacos-btn-ghost hacos-btn-xs"
-                        onClick={(lambda (_ev) (funcall set-queue (rollback-optimistic-message (funcall queue) (get (q) :clientId))))}
-                      >撤回本地</button>
+                      <button type="button" data-testid={(str "im-retry-" (get (q) :clientId))} class="hacos-btn hacos-btn-secondary hacos-btn-xs" onClick={(lambda (_ev) (funcall retry-failed-item (get (q) :clientId)))}>重试</button>
+                      <button type="button" data-testid={(str "im-rollback-" (get (q) :clientId))} class="hacos-btn hacos-btn-ghost hacos-btn-xs" onClick={(lambda (_ev) (funcall set-queue (rollback-optimistic-message (funcall queue) (get (q) :clientId))))}>撤回本地</button>
                     </div>
                   </div>)}
               </For>
             </div>
           </Show>
 
-          <div class="flex-1 min-h-0 overflow-y-auto py-2" data-testid="im-message-list">
-            <VirtualList
-              items={active-messages}
-              estimateSize={96}
-              viewportHeight={440}
-              class="flex flex-col gap-2"
-              renderItem={(lambda (msg _i)
-                            <ImMessageContentElx
-                              message={msg}
-                              onOpenThread={(lambda (m) (funcall set-active-thread-root m))}
-                              onQuoteToInlineAi={add-quote}
-                              onToggleReaction={toggle-reaction}
-                              onCardAction={(get props :onCardAction)}
-                              onPreviewDoc={(get props :onPreviewDoc)}
-                            />)}
-            />
+          <div class="relative flex-1 min-h-0 flex flex-col">
+            <Show when={(and (funcall active-conv) (> (or (get (funcall active-conv) :unreadCount) 0) 0))}>
+              <button
+                type="button"
+                data-testid="im-jump-first-unread"
+                class="hacos-im-floating-pill top"
+                onClick={(lambda (_ev) (funcall jump-to-first-unread))}
+              >
+                <ImArrowUpIcon size={12} />
+                <span>{(str (get (funcall active-conv) :unreadCount) " 条未读消息")}</span>
+              </button>
+            </Show>
+
+            <div
+              ref={(lambda (el) (setq scroll-el el))}
+              data-testid="im-message-list"
+              class="hacos-im-message-stream"
+              onScroll={(lambda (ev)
+                          (let* ((el (get ev :target))
+                                 (dist (- (get el :scrollHeight) (get el :scrollTop) (get el :clientHeight))))
+                            (funcall set-show-jump-bottom (> dist 140))))}
+            >
+              <For each={(funcall active-messages)} key={(lambda (m i) (or (get m :id) (str i)))}>
+                {(lambda (m _i)
+                  <ImMessageContentElx
+                    message={(m)}
+                    highlighted={(= (funcall highlighted-id) (get (m) :id))}
+                    unreadFlash={(= (funcall flash-unread-id) (get (m) :id))}
+                    threadUnreadCount={(if (> (or (get (m) :threadReplyCount) 0) 0) (funcall thread-unread) 0)}
+                    onReply={(lambda (msg) (funcall set-reply-target msg))}
+                    onOpenThread={(lambda (msg) (funcall set-active-thread-root msg))}
+                    onQuoteToInlineAi={add-quote}
+                    onToggleReaction={toggle-reaction}
+                    onJumpToMessage={jump-to-message}
+                    onCardAction={(get props :onCardAction)}
+                    onPreviewDoc={(get props :onPreviewDoc)}
+                    onContextMenu={(lambda (ev msg)
+                                     (funcall set-msg-ctx-menu (js-object :msg msg :x (get ev :clientX) :y (get ev :clientY))))}
+                  />)}
+              </For>
+            </div>
+
+            <Show when={(funcall show-jump-bottom)}>
+              <button
+                type="button"
+                data-testid="im-jump-bottom"
+                class="hacos-im-floating-pill bottom"
+                onClick={(lambda (_ev) (funcall scroll-to-bottom))}
+              >
+                <ImArrowDownIcon size={12} />
+                <span>回到底部</span>
+              </button>
+            </Show>
           </div>
 
           <ImComposerElx
             channel={(or (and (funcall active-conv) (get (funcall active-conv) :channel)) "lark")}
+            authMode={(get (funcall account) :authMode)}
             members={(or (get props :members) DEFAULT_MEMBERS)}
+            replyTo={(funcall reply-target)}
+            onClearReply={(lambda () (funcall set-reply-target nil))}
             onSendMessage={dispatch-send}
           />
         </section>
@@ -351,6 +774,7 @@
         <Show when={(not (nullish? (funcall active-thread-root)))}>
           <ImThreadPaneElx
             rootMessage={(funcall active-thread-root)}
+            conversationTitle={(and (funcall active-conv) (get (funcall active-conv) :title))}
             replies={(or (aref (funcall thread-replies-map) (get (funcall active-thread-root) :id)) (js-array))}
             threadUnreadCount={(funcall thread-unread)}
             onMarkThreadRead={(lambda (_tid) (funcall set-thread-unread 0))}
@@ -371,6 +795,110 @@
             onClose={(lambda () (funcall set-inline-ai-open false))}
           />
         </Show>
+
+        <Show when={(not (nullish? (funcall msg-ctx-menu)))}>
+          <div
+            data-testid="im-msg-context-menu"
+            role="menu"
+            style={(js-object
+                     :left (str (Math/max 16 (or (and (funcall msg-ctx-menu) (get (funcall msg-ctx-menu) :x)) 120)) "px")
+                     :top (str (Math/max 16 (or (and (funcall msg-ctx-menu) (get (funcall msg-ctx-menu) :y)) 120)) "px"))}
+            class="hacos-im-context-menu"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              class="hacos-im-ctx-item"
+              onClick={(lambda (_ev)
+                         (let ((m (get (funcall msg-ctx-menu) :msg)))
+                           (funcall set-msg-ctx-menu nil)
+                           (when m (funcall set-reply-target m))))}
+            >引用回复</button>
+            <button
+              type="button"
+              role="menuitem"
+              class="hacos-im-ctx-item"
+              onClick={(lambda (_ev)
+                         (let ((m (get (funcall msg-ctx-menu) :msg)))
+                           (funcall set-msg-ctx-menu nil)
+                           (when m (funcall set-active-thread-root m))))}
+            >打开话题</button>
+            <button
+              type="button"
+              role="menuitem"
+              class="hacos-im-ctx-item accent"
+              onClick={(lambda (_ev)
+                         (let ((m (get (funcall msg-ctx-menu) :msg)))
+                           (funcall set-msg-ctx-menu nil)
+                           (when m (funcall add-quote m))))}
+            >引用到 AI 助手</button>
+            <button
+              type="button"
+              role="menuitem"
+              class="hacos-im-ctx-item"
+              onClick={(lambda (_ev)
+                         (let ((m (get (funcall msg-ctx-menu) :msg)))
+                           (funcall set-msg-ctx-menu nil)
+                           (when m (copy-text-safe (get m :text)))))}
+            >复制文本</button>
+            <Show when={(and (funcall msg-ctx-menu) (get (get (funcall msg-ctx-menu) :msg) :mine))}>
+              <button
+                type="button"
+                role="menuitem"
+                class="hacos-im-ctx-item danger"
+                onClick={(lambda (_ev)
+                           (let ((m (get (funcall msg-ctx-menu) :msg)))
+                             (funcall set-msg-ctx-menu nil)
+                             (when m (funcall recall-message (get m :id)))))}
+              >撤回消息</button>
+            </Show>
+          </div>
+        </Show>
+
+        <LarkConnectDialogElx
+          open={(funcall connect-open)}
+          account={(funcall account)}
+          config={(funcall lark-config)}
+          onClose={(lambda () (funcall set-connect-open false))}
+          onImportCli={(lambda ()
+                         (let ((p (funcall call-im "creds.importFromCli" (js-object))))
+                           (when p
+                             (js-call p :then (lambda (res)
+                               (let* ((d (funcall unwrap-im-res res))
+                                      (sum (or (and d (get d :summary)) d)))
+                                 (when sum (funcall set-lark-config sum))
+                                 sum))))))}
+          onConnectBot={(lambda (input)
+                          (let ((p (funcall call-im "auth.connectBot" input)))
+                            (if p
+                              (js-call p :then (lambda (res)
+                                (let ((d (funcall unwrap-im-res res)))
+                                  (funcall hydrate-account)
+                                  d)))
+                              (Promise/reject (new globalThis/Error "未连接到本地守护进程")))))}
+          onStartOAuth={(lambda (input)
+                          (let ((p (funcall call-im "auth.startDeviceFlow" input)))
+                            (if p
+                              (js-call p :then (lambda (res) (funcall unwrap-im-res res)))
+                              (Promise/reject (new globalThis/Error "未连接到本地守护进程")))))}
+          onPollOAuth={(lambda (flow-id)
+                         (let ((p (funcall call-im "auth.pollDeviceFlow" (js-object :flowId flow-id))))
+                           (when p
+                             (js-call p :then (lambda (res)
+                               (let* ((d (funcall unwrap-im-res res))
+                                      (st (or (and d (get d :status)) "pending")))
+                                 (when (= st "connected") (funcall hydrate-account))
+                                 st))))))}
+          onSignOut={(lambda ()
+                       (let ((p (funcall call-im "auth.signOut" (js-object))))
+                         (if p
+                           (js-call p :then (lambda (res)
+                             (funcall unwrap-im-res res)
+                             (funcall set-account (js-object :connected false :region "lark" :authMode "bot" :displayName ""))
+                             (funcall set-conversations DEFAULT_CONVERSATIONS)
+                             (funcall set-msgs-by-conv DEFAULT_MESSAGES_MAP)))
+                           (Promise/resolve nil))))}
+        />
       </div>))
 
   (export ImChatScreenElx DEFAULT_CONVERSATIONS DEFAULT_MESSAGES_MAP DEFAULT_MEMBERS))

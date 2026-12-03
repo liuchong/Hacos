@@ -1,0 +1,250 @@
+(module hacos.app.im.reactions
+  (import "elide/core" signal)
+  (import "elide/dom" Show For)
+  (import "../../../kit/src/index.eli"
+    LarkEmoji RAW_LARK_ENTRIES LARK_EMOJI_SKIN_TONES
+    resolve-lark-emoji create-lark-emoji-hover)
+
+  (defconst RECENT_KEY "hacos:im:recent-lark-emojis")
+  (defconst SKIN_TONE_KEY "hacos:im:skin-tone")
+  (defconst DEFAULT_RECENT
+    (js-array "THUMBSUP" "OK" "DONE" "JIAYI" "Get" "LGTM" "HEART" "APPLAUSE" "THANKS"))
+
+  (defconst PICKER_TABS
+    (js-array
+      (js-object :id "all" :label "全部")
+      (js-object :id "quick" :label "常用")
+      (js-object :id "work" :label "工作")
+      (js-object :id "face" :label "表情")
+      (js-object :id "gesture" :label "手势")
+      (js-object :id "animal" :label "动物")
+      (js-object :id "object" :label "物品")
+      (js-object :id "status" :label "状态")))
+
+  (defun load-recent-emojis ()
+    (try
+      (let* ((ls (if (nullish? globalThis/localStorage) undefined globalThis/localStorage))
+             (raw (when ls (js-call ls :getItem RECENT_KEY)))
+             (parsed (when raw (JSON/parse raw))))
+        (if (and (Array/isArray parsed) (> (js-length parsed) 0))
+          (js-call parsed :slice 0 9)
+          (js-call DEFAULT_RECENT :slice)))
+      (catch _e (js-call DEFAULT_RECENT :slice))))
+
+  (defun record-recent-emoji (code)
+    (let* ((cur (load-recent-emojis))
+           (lower (js-call (str code) :toLowerCase))
+           (filtered (js-call cur :filter (lambda (x) (not (= (js-call (str x) :toLowerCase) lower)))))
+           (next (js-call (js-call (js-array code) :concat filtered) :slice 0 9)))
+      (try
+        (let ((ls (if (nullish? globalThis/localStorage) undefined globalThis/localStorage)))
+          (when ls (js-call ls :setItem RECENT_KEY (JSON/stringify next))))
+        (catch _e nil))
+      next))
+
+  (defun load-saved-skin-tone ()
+    (try
+      (let ((ls (if (nullish? globalThis/localStorage) undefined globalThis/localStorage)))
+        (or (when ls (js-call ls :getItem SKIN_TONE_KEY)) "default"))
+      (catch _e "default")))
+
+  (defun save-skin-tone (tone)
+    (try
+      (let ((ls (if (nullish? globalThis/localStorage) undefined globalThis/localStorage)))
+        (when ls (js-call ls :setItem SKIN_TONE_KEY (str (or tone "default")))))
+      (catch _e nil)))
+
+  (defun format-reactor-names (rx)
+    (let* ((users (or (get rx :users) (js-array)))
+           (names (js-call (js-call users :map (lambda (u) (if (= (value-type u) "string") u (or (get u :name) (get u :displayName) ""))))
+                           :filter (lambda (n) (> (js-length (js-call (str n) :trim)) 0)))))
+      (if (= (js-length names) 0)
+        ""
+        (let ((preview (js-call (js-call names :slice 0 6) :join "、")))
+          (if (> (js-length names) 6)
+            (str preview " 等 " (js-length names) " 人")
+            preview)))))
+
+  (defun format-reaction-tooltip (rx)
+    (let* ((code (or (get rx :code) (get rx :emoji) ""))
+           (entry (resolve-lark-emoji code))
+           (label (if entry (get entry :label) code))
+           (users (format-reactor-names rx)))
+      (if (> (js-length users) 0)
+        (str label "：" users)
+        label)))
+
+  (defun ImReactionBarElx (props)
+    (let* ((msg-id (lambda () (or (get props :messageId) "")))
+           (items (lambda ()
+                    (js-call (or (get props :reactions) (js-array))
+                             :filter (lambda (r) (> (or (get r :count) 0) 0)))))
+           (hover (create-lark-emoji-hover))
+           (HoverPreview (get hover :Preview)))
+      <Show when={(> (js-length (funcall items)) 0)}>
+        <div data-testid={(str "im-reactions-" (funcall msg-id))} class="mt-1.5 flex flex-wrap items-center gap-1">
+          <For each={(funcall items)} key={(lambda (r i) (or (get r :code) (get r :emoji) (str i)))}>
+            {(lambda (rx _i)
+              (let* ((code (lambda () (or (get (rx) :code) (get (rx) :emoji) "")))
+                     (mine (lambda () (not (not (or (get (rx) :reacted) (get (rx) :mine))))))
+                     (tip (lambda () (format-reaction-tooltip (rx))))
+                     (names (lambda () (format-reactor-names (rx)))))
+                <button
+                  type="button"
+                  data-testid={(str "im-reaction-chip-" (funcall msg-id) "-" (funcall code))}
+                  title={(funcall tip)}
+                  aria-label={(funcall tip)}
+                  class={(if (funcall mine) "hacos-im-reaction-chip active" "hacos-im-reaction-chip")}
+                  onMouseEnter={(lambda (ev)
+                                  (let ((detail (funcall names)))
+                                    (js-call hover :scheduleShow (get ev :currentTarget) (funcall code) (if (> (js-length detail) 0) detail undefined))))}
+                  onMouseLeave={(lambda (_ev) (js-call hover :hide))}
+                  onClick={(lambda (_ev)
+                             (js-call hover :hide)
+                             (when (= (value-type (get props :onToggle)) "function")
+                               (js-call props :onToggle (funcall msg-id) (funcall code))))}
+                >
+                  <LarkEmoji token={(funcall code)} size={18} mode="inline" />
+                  <span class="font-medium tabular-nums">{(or (get (rx) :count) 1)}</span>
+                </button>))}
+          </For>
+          <Show when={(= (value-type (get props :onTogglePicker)) "function")}>
+            <button
+              type="button"
+              title="添加表情反应"
+              data-testid={(str "im-reaction-add-" (funcall msg-id))}
+              class="hacos-im-reaction-add-btn"
+              onClick={(lambda (_ev) (js-call props :onTogglePicker))}
+            >+</button>
+          </Show>
+          <HoverPreview />
+        </div>
+      </Show>))
+
+  (defun ImReactionPickerElx (props)
+    (let* ((q-pair (signal ""))
+           (query (aref q-pair 0))
+           (set-query (aref q-pair 1))
+           (tab-pair (signal "all"))
+           (active-tab (aref tab-pair 0))
+           (set-active-tab (aref tab-pair 1))
+           (tone-pair (signal (or (get props :skinTone) (load-saved-skin-tone))))
+           (skin-tone (aref tone-pair 0))
+           (set-skin-tone (aref tone-pair 1))
+           (recent-pair (signal (load-recent-emojis)))
+           (recent (aref recent-pair 0))
+           (set-recent (aref recent-pair 1))
+           (hover (create-lark-emoji-hover))
+           (HoverPreview (get hover :Preview))
+           (filtered (lambda ()
+                       (let* ((q (js-call (js-call (funcall query) :trim) :toLowerCase))
+                              (tab (funcall active-tab)))
+                         (js-call RAW_LARK_ENTRIES :filter (lambda (entry)
+                           (let ((tab-ok (or (= tab "all") (= (get entry :category) tab))))
+                             (if (not tab-ok)
+                               false
+                               (if (= (js-length q) 0)
+                                 t
+                                 (or (js-call (js-call (str (get entry :code)) :toLowerCase) :includes q)
+                                     (js-call (js-call (str (get entry :label)) :toLowerCase) :includes q)
+                                     (js-call (or (get entry :aliases) (js-array)) :some
+                                       (lambda (al) (js-call (js-call (str al) :toLowerCase) :includes q))))))))))))
+           (pick-code (lambda (code)
+                        (js-call hover :hide)
+                        (funcall set-recent (record-recent-emoji code))
+                        (when (= (value-type (get props :onSelect)) "function")
+                          (js-call props :onSelect code (funcall skin-tone)))
+                        (when (= (value-type (get props :onClose)) "function")
+                          (js-call props :onClose)))))
+      <Show when={(not (not (get props :open)))}>
+        <div
+          data-testid={(or (get props :testId) "im-reaction-picker")}
+          class={(str "hacos-im-emoji-popover " (or (get props :class) ""))}
+        >
+          <div class="flex items-center gap-1.5 border-b border-v2-border-border-muted pb-1.5">
+            <input
+              type="text"
+              placeholder="搜索飞书表情..."
+              value={(funcall query)}
+              onInput={(lambda (ev) (funcall set-query (get (get ev :target) :value)))}
+              class="hacos-im-mini-search flex-1"
+            />
+            <div class="flex items-center gap-0.5" title="肤色选择">
+              <For each={LARK_EMOJI_SKIN_TONES} key={(lambda (t-it _i) (get t-it :id))}>
+                {(lambda (t-it _i)
+                  <button
+                    type="button"
+                    title={(get (t-it) :label)}
+                    class={(if (= (funcall skin-tone) (get (t-it) :id)) "hacos-skin-swatch active" "hacos-skin-swatch")}
+                    style={(js-object :background (get (t-it) :swatch))}
+                    onClick={(lambda (_ev)
+                               (let ((tid (get (t-it) :id)))
+                                 (funcall set-skin-tone tid)
+                                 (save-skin-tone tid)
+                                 (when (= (value-type (get props :onSkinToneChange)) "function")
+                                   (js-call props :onSkinToneChange tid))))}
+                  />)}
+              </For>
+            </div>
+          </div>
+
+          <Show when={(= (js-length (js-call (funcall query) :trim)) 0)}>
+            <div class="mt-1.5 flex items-center gap-1">
+              <span class="text-[10px] text-v2-text-text-faint shrink-0">最近</span>
+              <div class="flex flex-wrap gap-0.5">
+                <For each={(funcall recent)} key={(lambda (c _i) c)}>
+                  {(lambda (c _i)
+                    <button
+                      type="button"
+                      class="hacos-im-emoji-cell"
+                      onMouseEnter={(lambda (ev) (js-call hover :scheduleShow (get ev :currentTarget) (c)))}
+                      onMouseLeave={(lambda (_ev) (js-call hover :hide))}
+                      onClick={(lambda (_ev) (funcall pick-code (c)))}
+                    >
+                      <LarkEmoji token={(c)} skinTone={(funcall skin-tone)} size={20} mode="inline" />
+                    </button>)}
+                </For>
+              </div>
+            </div>
+          </Show>
+
+          <div class="mt-1.5 flex items-center gap-0.5 overflow-x-auto border-b border-v2-border-border-muted pb-1">
+            <For each={PICKER_TABS} key={(lambda (tb _i) (get tb :id))}>
+              {(lambda (tb _i)
+                <button
+                  type="button"
+                  class={(if (= (funcall active-tab) (get (tb) :id)) "hacos-im-cat-tab active" "hacos-im-cat-tab")}
+                  onClick={(lambda (_ev) (funcall set-active-tab (get (tb) :id)))}
+                >{(get (tb) :label)}</button>)}
+            </For>
+          </div>
+
+          <div class="hacos-im-emoji-grid">
+            <For each={(js-call (funcall filtered) :slice 0 96)} key={(lambda (e _i) (get e :code))}>
+              {(lambda (entry _i)
+                <button
+                  type="button"
+                  data-testid={(str "im-reaction-pick-" (get (entry) :code))}
+                  title={(get (entry) :label)}
+                  class="hacos-im-emoji-cell"
+                  onMouseEnter={(lambda (ev) (js-call hover :scheduleShow (get ev :currentTarget) (get (entry) :code)))}
+                  onMouseLeave={(lambda (_ev) (js-call hover :hide))}
+                  onClick={(lambda (_ev) (funcall pick-code (get (entry) :code)))}
+                >
+                  <LarkEmoji token={(get (entry) :code)} skinTone={(funcall skin-tone)} size={22} mode="inline" />
+                </button>)}
+            </For>
+          </div>
+          <HoverPreview />
+        </div>
+      </Show>))
+
+  (export
+    load-recent-emojis
+    record-recent-emoji
+    load-saved-skin-tone
+    save-skin-tone
+    format-reactor-names
+    format-reaction-tooltip
+    ImReactionBarElx
+    ImReactionPickerElx))

@@ -1,6 +1,7 @@
 (module hacos.app.im.composer
   (import "elide/core" signal)
   (import "elide/dom" Show)
+  (import "../../../kit/src/index.eli" Markdown)
   (import "./policy.eli"
     resolve-im-channel-policy
     resolve-lark-delivery-preview-badge
@@ -10,6 +11,32 @@
     detect-active-mention-query
     insert-mention-into-text
     filter-conversation-members)
+  (import "./emoji-picker.elx" ImComposerEmojiPickerElx)
+  (import "./selection-toolbar.elx" ImSelectionToolbarElx wrap-selection-text)
+  (import "./icons.elx" ImPaperclipIcon)
+
+  (defconst SHORTCUT_KEY "hacos:im:send-shortcut")
+
+  (defun load-send-shortcut ()
+    (try
+      (let ((ls (if (nullish? globalThis/localStorage) undefined globalThis/localStorage)))
+        (if (and ls (= (js-call ls :getItem SHORTCUT_KEY) "mod+enter"))
+          "mod+enter"
+          "enter"))
+      (catch _e "enter")))
+
+  (defun save-send-shortcut (val)
+    (try
+      (let ((ls (if (nullish? globalThis/localStorage) undefined globalThis/localStorage)))
+        (when ls (js-call ls :setItem SHORTCUT_KEY val)))
+      (catch _e nil)))
+
+  (defun should-submit-key (ev shortcut)
+    (if (or (not (= (get ev :key) "Enter")) (get ev :isComposing))
+      false
+      (if (= shortcut "mod+enter")
+        (or (get ev :metaKey) (get ev :ctrlKey))
+        (and (not (get ev :shiftKey)) (not (get ev :metaKey)) (not (get ev :ctrlKey)) (not (get ev :altKey))))))
 
   (defun ImComposerElx (props)
     (let* ((title-pair (signal ""))
@@ -21,15 +48,29 @@
            (mode-pair (signal "text"))
            (msg-kind (aref mode-pair 0))
            (set-msg-kind (aref mode-pair 1))
+           (preview-pair (signal false))
+           (preview-open (aref preview-pair 0))
+           (set-preview-open (aref preview-pair 1))
            (lang-pair (signal "RUST"))
            (code-lang (aref lang-pair 0))
            (set-code-lang (aref lang-pair 1))
            (mention-pair (signal nil))
            (mention-match (aref mention-pair 0))
            (set-mention-match (aref mention-pair 1))
+           (shortcut-pair (signal (load-send-shortcut)))
+           (shortcut (aref shortcut-pair 0))
+           (set-shortcut (aref shortcut-pair 1))
+           (sel-pair (signal nil))
+           (selection (aref sel-pair 0))
+           (set-selection (aref sel-pair 1))
+           (polish-pair (signal false))
+           (polish-open (aref polish-pair 0))
+           (set-polish-open (aref polish-pair 1))
+           (textarea-ref nil)
            (channel (lambda () (or (get props :channel) "lark")))
            (policy (lambda () (resolve-im-channel-policy (funcall channel))))
            (members (lambda () (or (get props :members) (js-array))))
+           (reply-to (lambda () (get props :replyTo)))
            (filtered-members (lambda ()
                                (let ((m (funcall mention-match)))
                                  (if m (filter-conversation-members (funcall members) (get m :query)) (js-array)))))
@@ -41,34 +82,84 @@
                                 :authMode (or (get props :authMode) "bot")
                                 :text (funcall text)
                                 :codeLanguage (funcall code-lang)))))
+           (sync-height (lambda (el)
+                          (when (and el (get el :style))
+                            (put (get el :style) :height "auto")
+                            (let ((sh (or (get el :scrollHeight) 32)))
+                              (put (get el :style) :height (str (Math/min 180 (Math/max 32 sh)) "px"))))))
            (handle-input (lambda (ev)
                            (let* ((el (get ev :target))
                                   (val (get el :value))
                                   (caret (or (get el :selectionStart) (js-length val))))
+                             (setq textarea-ref el)
                              (funcall set-text val)
-                             (funcall set-mention-match (detect-active-mention-query val caret)))))
+                             (funcall sync-height el)
+                             (funcall set-mention-match (detect-active-mention-query val caret))
+                             (funcall set-selection nil))))
+           (handle-select (lambda (ev)
+                            (let* ((el (get ev :target))
+                                   (st (or (get el :selectionStart) 0))
+                                   (en (or (get el :selectionEnd) 0)))
+                              (setq textarea-ref el)
+                              (if (> en st)
+                                (funcall set-selection (js-object :start st :end en))
+                                (funcall set-selection nil)))))
+           (insert-emoji (lambda (token)
+                           (let* ((cur (str (or (funcall text) "")))
+                                  (caret (if (and textarea-ref (not (nullish? (get textarea-ref :selectionStart))))
+                                           (get textarea-ref :selectionStart)
+                                           (js-length cur)))
+                                  (next (str (js-call cur :slice 0 caret) token (js-call cur :slice caret))))
+                             (funcall set-text next))))
+           (apply-wrap (lambda (before after)
+                         (let ((s (funcall selection)))
+                           (when s
+                             (let ((res (wrap-selection-text (str (or (funcall text) "")) (get s :start) (get s :end) before after)))
+                               (funcall set-text (get res :nextText))
+                               (funcall set-selection nil))))))
            (pick-mention (lambda (member)
                            (let* ((m (or (funcall mention-match) (js-object :triggerStart (Math/max 0 (js-call (funcall text) :lastIndexOf "@")))))
                                   (start (get m :triggerStart))
                                   (res (insert-mention-into-text (funcall text) start (js-length (funcall text)) member)))
                              (funcall set-text (get res :nextText))
                              (funcall set-mention-match nil))))
+           (apply-polish (lambda (style-id)
+                           (funcall set-polish-open false)
+                           (let ((cur (js-call (str (or (funcall text) "")) :trim)))
+                             (when (> (js-length cur) 0)
+                               (cond
+                                 ((= style-id "concise") (funcall set-text (js-call cur :replace (new globalThis/RegExp "\\s+" "g") " ")))
+                                 ((= style-id "polite") (funcall set-text (str "您好，" cur "，辛苦确认，谢谢！")))
+                                 ((= style-id "english") (funcall set-text (str cur "\n(English summary pending)"))))))))
            (submit-msg (lambda ()
                          (let* ((raw (js-call (str (or (funcall text) "")) :trim))
                                 (final-text (if (= (funcall msg-kind) "code")
                                               (format-fenced-code-snippet raw (funcall code-lang))
-                                              raw)))
+                                              raw))
+                                (rep (funcall reply-to)))
                            (when (and (> (js-length raw) 0) (= (value-type (get props :onSendMessage)) "function"))
                              (js-call props :onSendMessage (js-object
                                                              :channel (funcall channel)
                                                              :kind (if (= (funcall msg-kind) "code") "markdown" (funcall msg-kind))
                                                              :title (js-call (funcall title) :trim)
                                                              :text final-text
+                                                             :replyToId (and rep (get rep :id))
+                                                             :quote (when rep (js-object :messageId (get rep :id) :senderName (get rep :author) :preview (get rep :text)))
                                                              :codeLanguage (funcall code-lang)))
                              (funcall set-text "")
                              (funcall set-title "")
-                             (funcall set-mention-match nil))))))
-      <div data-testid="im-composer" class="relative flex flex-col gap-1.5 border-t border-v2-border-border-muted pt-2">
+                             (funcall set-preview-open false)
+                             (funcall set-mention-match nil)
+                             (funcall set-selection nil)
+                             (when (and textarea-ref (get textarea-ref :style))
+                               (put (get textarea-ref :style) :height "32px"))
+                             (when (= (value-type (get props :onClearReply)) "function")
+                               (js-call props :onClearReply))))))
+           (placeholder-txt (lambda ()
+                              (if (= (funcall shortcut) "enter")
+                                "输入消息，Enter 发送，Shift+Enter 换行（支持 @ 提及成员）..."
+                                "输入消息，⌘/Ctrl+Enter 发送，Enter 换行（支持 @ 提及成员）..."))))
+      <div data-testid="im-composer" class="hacos-im-composer-wrap">
         <ImMentionPopoverElx
           open={(not (nullish? (funcall mention-match)))}
           members={(funcall filtered-members)}
@@ -76,75 +167,166 @@
           onClose={(lambda () (funcall set-mention-match nil))}
         />
 
-        <div class="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
-          <div class="flex items-center gap-1">
+        <Show when={(not (nullish? (funcall reply-to)))}>
+          <div data-testid="im-composer-reply-bar" class="hacos-im-reply-bar">
+            <div class="min-w-0 flex-1 truncate text-[11.5px]">
+              <span class="font-medium text-v2-text-text-accent">{(str "回复 " (or (and (funcall reply-to) (get (funcall reply-to) :author)) "成员") "：")}</span>
+              <span class="text-v2-text-text-muted">{(or (and (funcall reply-to) (get (funcall reply-to) :text)) "")}</span>
+            </div>
             <button
               type="button"
-              data-testid="im-mode-text"
-              class={(if (= (funcall msg-kind) "text") "hacos-btn hacos-btn-primary hacos-btn-xs" "hacos-btn hacos-btn-ghost hacos-btn-xs")}
-              onClick={(lambda (_ev) (funcall set-msg-kind "text"))}
-            >文本</button>
-            <button
-              type="button"
-              data-testid="im-mode-markdown"
-              class={(if (= (funcall msg-kind) "markdown") "hacos-btn hacos-btn-primary hacos-btn-xs" "hacos-btn hacos-btn-ghost hacos-btn-xs")}
-              onClick={(lambda (_ev) (funcall set-msg-kind "markdown"))}
-            >富文本 Markdown</button>
-            <button
-              type="button"
-              data-testid="im-mode-code"
-              class={(if (= (funcall msg-kind) "code") "hacos-btn hacos-btn-primary hacos-btn-xs" "hacos-btn hacos-btn-ghost hacos-btn-xs")}
-              onClick={(lambda (_ev) (funcall set-msg-kind "code"))}
-            >代码块</button>
+              aria-label="取消引用回复"
+              class="hacos-im-mini-op-btn"
+              onClick={(lambda (_ev)
+                         (when (= (value-type (get props :onClearReply)) "function")
+                           (js-call props :onClearReply)))}
+            >×</button>
           </div>
-          <span data-testid="im-delivery-preview-badge" class="hacos-badge" title={(get (funcall preview-badge) :detail)}>
-            {(get (funcall preview-badge) :label)}
-          </span>
-        </div>
-
-        <Show when={(get (get (funcall policy) :composer) :supportsOptionalTitle)}>
-          <input
-            type="text"
-            data-testid="im-composer-title"
-            placeholder="可选富文本标题（飞书 Post 标题）..."
-            class="hacos-input w-full"
-            value={(funcall title)}
-            onInput={(lambda (ev) (funcall set-title (get (get ev :target) :value)))}
-          />
         </Show>
 
-        <Show when={(= (funcall msg-kind) "code")}>
-          <select
-            data-testid="im-composer-code-lang"
-            class="hacos-select-native"
-            value={(funcall code-lang)}
-            onChange={(lambda (ev) (funcall set-code-lang (get (get ev :target) :value)))}
+        <div class="hacos-im-composer-box">
+          <ImSelectionToolbarElx selection={(funcall selection)} onWrap={apply-wrap} />
+
+          <Show when={(and (= (funcall msg-kind) "markdown") (get (get (funcall policy) :composer) :supportsOptionalTitle))}>
+            <input
+              type="text"
+              data-testid="im-composer-title"
+              placeholder="可选富文本标题（飞书 Post 标题）..."
+              class="hacos-im-composer-title-input"
+              value={(funcall title)}
+              onInput={(lambda (ev) (funcall set-title (get (get ev :target) :value)))}
+            />
+          </Show>
+
+          <Show when={(= (funcall msg-kind) "code")}>
+            <div class="mb-1 flex items-center justify-between gap-2">
+              <span class="text-[11px] text-v2-text-text-faint">代码块语言</span>
+              <select
+                data-testid="im-composer-code-lang"
+                class="hacos-im-code-lang-select"
+                value={(funcall code-lang)}
+                onChange={(lambda (ev) (funcall set-code-lang (get (get ev :target) :value)))}
+              >
+                <option value="RUST">Rust</option>
+                <option value="ELISCRIPT">Eliscript</option>
+                <option value="TYPESCRIPT">TypeScript</option>
+                <option value="PYTHON">Python</option>
+                <option value="JSON">JSON</option>
+                <option value="BASH">Bash</option>
+                <option value="SQL">SQL</option>
+                <option value="YAML">YAML</option>
+                <option value="PLAIN_TEXT">Plain Text</option>
+              </select>
+            </div>
+          </Show>
+
+          <Show
+            when={(not (funcall preview-open))}
+            fallback={
+              <div data-testid="im-markdown-preview-pane" class="hacos-im-md-preview-pane">
+                <div class="mb-1.5 flex items-center gap-2 border-b border-v2-border-border-muted pb-1">
+                  <span data-testid="im-delivery-preview-badge" class="hacos-im-pill-badge hacos-im-badge-dept">
+                    {(get (funcall preview-badge) :label)}
+                  </span>
+                  <span class="text-[10.5px] text-v2-text-text-faint">{(get (funcall preview-badge) :detail)}</span>
+                </div>
+                <Show when={(> (js-length (js-call (funcall title) :trim)) 0)}>
+                  <div class="mb-1 text-[13px] font-semibold">{(js-call (funcall title) :trim)}</div>
+                </Show>
+                <Show when={(> (js-length (js-call (funcall text) :trim)) 0)} fallback={<span class="text-[12px] text-v2-text-text-faint">暂无预览内容</span>}>
+                  <Markdown content={(if (= (funcall msg-kind) "code") (format-fenced-code-snippet (funcall text) (funcall code-lang)) (funcall text))} />
+                </Show>
+              </div>
+            }
           >
-            <option value="RUST">Rust</option>
-            <option value="ELISCRIPT">Eliscript</option>
-            <option value="JSON">JSON</option>
-            <option value="BASH">Bash</option>
-            <option value="SQL">SQL</option>
-            <option value="YAML">YAML</option>
-            <option value="PLAIN_TEXT">Plain Text</option>
-          </select>
-        </Show>
+            <textarea
+              rows="1"
+              data-testid="im-composer-input"
+              placeholder={(funcall placeholder-txt)}
+              class="hacos-im-composer-textarea"
+              value={(funcall text)}
+              onInput={handle-input}
+              onSelect={handle-select}
+              onKeyDown={(lambda (ev)
+                            (when (should-submit-key ev (funcall shortcut))
+                              (js-call ev :preventDefault)
+                              (funcall submit-msg)))}
+            />
+          </Show>
 
-        <div class="flex items-end gap-2">
-          <textarea
-            rows="2"
-            data-testid="im-composer-input"
-            placeholder="发送消息到飞书会话（支持 @ 提及成员，支持 ```lang 自动升级代码块）..."
-            class="hacos-textarea flex-1"
-            value={(funcall text)}
-            onInput={handle-input}
-          />
-          <button
-            type="button"
-            data-testid="im-composer-send"
-            class="hacos-btn hacos-btn-primary hacos-btn-md"
-            onClick={(lambda (_ev) (funcall submit-msg))}
-          >发送</button>
+          <div class="hacos-im-composer-footer">
+            <div class="flex items-center gap-1">
+              <ImComposerEmojiPickerElx onInsertEmoji={insert-emoji} />
+              <button
+                type="button"
+                data-testid="im-mode-text"
+                title="普通文本消息"
+                class={(if (= (funcall msg-kind) "text") "hacos-im-tool-chip active" "hacos-im-tool-chip")}
+                onClick={(lambda (_ev) (funcall set-msg-kind "text") (funcall set-preview-open false))}
+              >文本</button>
+              <button
+                type="button"
+                data-testid="im-mode-code"
+                title="发送带语言标识的代码块"
+                class={(if (= (funcall msg-kind) "code") "hacos-im-tool-chip font-mono active" "hacos-im-tool-chip font-mono")}
+                onClick={(lambda (_ev) (funcall set-msg-kind (if (= (funcall msg-kind) "code") "text" "code")))}
+              >{"</>"}</button>
+              <button
+                type="button"
+                data-testid="im-mode-markdown"
+                title="开启富文本 Markdown 消息模式"
+                class={(if (= (funcall msg-kind) "markdown") "hacos-im-tool-chip font-mono active" "hacos-im-tool-chip font-mono")}
+                onClick={(lambda (_ev) (funcall set-msg-kind (if (= (funcall msg-kind) "markdown") "text" "markdown")))}
+              >M↓</button>
+              <Show when={(or (= (funcall msg-kind) "markdown") (= (funcall msg-kind) "code"))}>
+                <button
+                  type="button"
+                  data-testid="im-markdown-preview-toggle"
+                  class={(if (funcall preview-open) "hacos-im-tool-chip active" "hacos-im-tool-chip")}
+                  onClick={(lambda (_ev) (funcall set-preview-open (not (funcall preview-open))))}
+                >{(if (funcall preview-open) "编辑" "预览")}</button>
+              </Show>
+            </div>
+
+            <div class="flex items-center gap-1.5 relative">
+              <Show when={(> (js-length (js-call (funcall text) :trim)) 0)}>
+                <div class="relative">
+                  <button
+                    type="button"
+                    data-testid="im-polish-toggle"
+                    class="hacos-im-tool-chip"
+                    onClick={(lambda (_ev) (funcall set-polish-open (not (funcall polish-open))))}
+                  >AI 润色</button>
+                  <Show when={(funcall polish-open)}>
+                    <div data-testid="im-polish-menu" class="hacos-im-polish-menu">
+                      <button type="button" class="hacos-im-ctx-item" onClick={(lambda (_ev) (funcall apply-polish "concise"))}>更简洁清晰</button>
+                      <button type="button" class="hacos-im-ctx-item" onClick={(lambda (_ev) (funcall apply-polish "polite"))}>更礼貌专业</button>
+                      <button type="button" class="hacos-im-ctx-item" onClick={(lambda (_ev) (funcall apply-polish "english"))}>翻译成英文</button>
+                    </div>
+                  </Show>
+                </div>
+              </Show>
+
+              <button
+                type="button"
+                data-testid="im-send-shortcut-toggle"
+                title="切换发送快捷键（Enter 发送 / ⌘+Enter 发送）"
+                class="hacos-im-shortcut-hint"
+                onClick={(lambda (_ev)
+                           (let ((next (if (= (funcall shortcut) "enter") "mod+enter" "enter")))
+                             (funcall set-shortcut next)
+                             (save-send-shortcut next)))}
+              >{(if (= (funcall shortcut) "enter") "Enter 发送" "⌘/Ctrl+Enter 发送")}</button>
+
+              <button
+                type="button"
+                data-testid="im-composer-send"
+                disabled={(= (js-length (js-call (funcall text) :trim)) 0)}
+                class="hacos-im-send-btn"
+                onClick={(lambda (_ev) (funcall submit-msg))}
+              >发送</button>
+            </div>
+          </div>
         </div>
       </div>))
 

@@ -2,11 +2,13 @@
   (import "elide/core" signal)
   (import "elide/dom" Show For)
   (import "../../../kit/src/index.eli"
-    Markdown Code LarkEmoji LARK_EMOJI_SKIN_TONES
+    Markdown Code LarkEmoji
     resolve-lark-emoji-by-alias analyze-standalone-emojis)
   (import "./policy.eli"
     evaluate-long-message-collapse
     tokenize-im-rich-inline)
+  (import "./avatar.elx" ImAvatarElx ImEntityBadgeElx)
+  (import "./reactions.elx" ImReactionBarElx ImReactionPickerElx)
   (import "./feishu-doc-card.elx" ImFeishuDocCardElx)
   (import "./audio-player.elx" ImAudioPlayerElx)
 
@@ -27,7 +29,7 @@
 
   (defun InlineTokensView (props)
     (let ((tokens (lambda () (tokenize-im-rich-inline (or (get props :text) "")))))
-      <span class="whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere]">
+      <span class="whitespace-pre-wrap leading-[1.48] [overflow-wrap:anywhere]">
         <For each={(funcall tokens)} key={(lambda (_tok i) (str i))}>
           {(lambda (tok _i)
             (let ((k (lambda () (get (tok) :kind))))
@@ -45,11 +47,11 @@
                     href={(get (tok) :url)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="underline opacity-90"
+                    class="underline text-v2-text-text-accent"
                   >{(get (tok) :label)}</a>
                 </Show>
                 <Show when={(= (funcall k) "mention")}>
-                  <span class="hacos-badge hacos-badge-accent">{(get (tok) :label)}</span>
+                  <span class="hacos-im-mention-pill">{(get (tok) :label)}</span>
                 </Show>
                 <Show when={(= (funcall k) "text")}>
                   <span>{(get (tok) :text)}</span>
@@ -65,15 +67,26 @@
            (picker-pair (signal false))
            (picker-open (aref picker-pair 0))
            (set-picker-open (aref picker-pair 1))
+           (chain-pair (signal false))
+           (chain-expanded (aref chain-pair 0))
+           (set-chain-expanded (aref chain-pair 1))
+           (lightbox-pair (signal false))
+           (lightbox-open (aref lightbox-pair 0))
+           (set-lightbox-open (aref lightbox-pair 1))
            (tone-pair (signal (or (get props :skinTone) "default")))
            (skin-tone (aref tone-pair 0))
            (set-skin-tone (aref tone-pair 1))
            (msg (lambda () (or (get props :message) (js-object))))
-           (msg-id (lambda () (or (get (funcall msg) :id) "")))
+           (msg-id (lambda () (or (get (funcall msg) :id) (get (funcall msg) :messageId) "")))
+           (mine (lambda () (not (not (get (funcall msg) :mine)))))
            (compact (lambda () (not (not (get props :compact)))))
+           (sender-kind (lambda ()
+                          (or (get (funcall msg) :senderKind)
+                              (if (get (funcall msg) :isBot) "bot" "human"))))
            (collapse-eval (lambda () (evaluate-long-message-collapse (funcall msg) (js-object :compact (funcall compact)))))
            (is-collapsible (lambda () (get (funcall collapse-eval) :collapsible)))
            (is-collapsed (lambda () (and (funcall is-collapsible) (not (funcall expanded)))))
+           (recalled (lambda () (or (= (get (funcall msg) :status) "recalled") (= (get (funcall msg) :kind) "recalled"))))
            (standalone-analysis (lambda ()
                                   (let ((pre (get (funcall msg) :bigEmoji)))
                                     (if (and pre (get pre :items))
@@ -82,7 +95,7 @@
                                         (analyze-standalone-emojis (or (get (funcall msg) :text) ""))
                                         (js-object :standalone false :items (js-array)))))))
            (is-big-emoji (lambda ()
-                           (and (not (= (get (funcall msg) :status) "recalled"))
+                           (and (not (funcall recalled))
                                 (get (funcall standalone-analysis) :standalone))))
            (reactions (lambda () (or (get (funcall msg) :reactions) (js-array))))
            (media (lambda () (get (funcall msg) :media)))
@@ -90,256 +103,313 @@
            (card (lambda () (get (funcall msg) :card)))
            (post (lambda () (get (funcall msg) :post)))
            (doc-card (lambda () (get (funcall msg) :docCard)))
-           (kind (lambda () (or (get (funcall msg) :kind) "text"))))
+           (quote-obj (lambda () (get (funcall msg) :quote)))
+           (quote-chain (lambda () (or (get (funcall msg) :quoteChain) (js-array))))
+           (kind (lambda () (or (get (funcall msg) :kind) "text")))
+           (bubble-class
+             (lambda ()
+               (str "hacos-im-bubble "
+                    (cond
+                      ((funcall recalled) "recalled")
+                      ((funcall is-big-emoji) "frameless")
+                      ((funcall mine) "mine")
+                      (t "peer"))
+                    (if (get props :unreadFlash) " im-unread-bubble-flash"
+                      (if (get props :unreadPending) " im-unread-bubble-pending" ""))))))
       <article
         data-testid={(str "im-msg-" (funcall msg-id))}
+        data-im-message-id={(funcall msg-id)}
         data-collapsed={(if (funcall is-collapsed) "true" "false")}
         data-big-emoji={(if (funcall is-big-emoji) "true" "false")}
-        class={(if (funcall is-big-emoji) "hacos-im-msg hacos-im-msg-frameless" "hacos-im-msg")}
+        onContextMenu={(lambda (ev)
+                         (when (and (not (funcall recalled)) (= (value-type (get props :onContextMenu)) "function"))
+                           (js-call ev :preventDefault)
+                           (js-call ev :stopPropagation)
+                           (js-call props :onContextMenu ev (funcall msg))))}
+        class={(str "hacos-im-msg-row group "
+                    (if (funcall mine) "mine" "peer")
+                    (if (get props :highlighted) " highlighted" ""))}
       >
-        <div class="flex items-center justify-between gap-2 text-[11px] opacity-75">
-          <div class="flex items-center gap-1.5">
-            <span class="font-semibold opacity-100">{(or (get (funcall msg) :author) "成员")}</span>
-            <Show when={(get (funcall msg) :isBot)}>
-              <span class="hacos-badge">机器人</span>
+        <Show when={(not (funcall mine))}>
+          <ImAvatarElx
+            name={(or (get (funcall msg) :author) "成员")}
+            avatarUrl={(get (funcall msg) :avatarUrl)}
+            entityKind={(funcall sender-kind)}
+            size={(if (funcall compact) 24 30)}
+            shape="circle"
+            class="mt-0.5"
+          />
+        </Show>
+
+        <div class={(str "hacos-im-msg-col " (if (funcall mine) "mine" "peer"))}>
+          <div class="mb-0.5 flex items-center gap-1.5 text-[11px] text-v2-text-text-faint">
+            <span class="font-medium text-v2-text-text-base">{(or (get (funcall msg) :author) "成员")}</span>
+            <ImEntityBadgeElx kind={(funcall sender-kind)} compact={t} />
+            <Show when={(get (funcall msg) :pinned)}>
+              <span class="hacos-im-pill-badge hacos-im-badge-neutral hacos-im-pill-compact">置顶</span>
             </Show>
             <Show when={(= (get (funcall msg) :deliveryState) "queued")}>
               <span data-testid={(str "im-msg-queued-" (funcall msg-id))} class="hacos-badge">发送中...</span>
             </Show>
             <Show when={(= (get (funcall msg) :deliveryState) "failed")}>
-              <span data-testid={(str "im-msg-failed-" (funcall msg-id))} class="hacos-badge">发送失败</span>
+              <span data-testid={(str "im-msg-failed-" (funcall msg-id))} class="hacos-badge text-v2-state-fg-danger">发送失败</span>
             </Show>
+            <span class="tabular-nums">{(or (get (funcall msg) :timeLabel) "")}</span>
           </div>
-          <span>{(or (get (funcall msg) :timeLabel) "")}</span>
-        </div>
 
-        <Show when={(= (get (funcall msg) :status) "recalled")}>
-          <div data-testid={(str "im-msg-recalled-" (funcall msg-id))} class="mt-1 text-xs italic opacity-65">
-            消息已撤回
-          </div>
-        </Show>
-
-        <Show when={(not (= (get (funcall msg) :status) "recalled"))}>
-          <div class="mt-1">
-            <Show when={(funcall is-big-emoji)}>
-              <div data-testid={(str "im-big-emoji-row-" (funcall msg-id))} class="flex items-center gap-2 py-1">
-                <For each={(get (funcall standalone-analysis) :items)} key={(lambda (_it i) (str i))}>
-                  {(lambda (it _i)
-                    <LarkEmoji
-                      token={(get (it) :token)}
-                      fallback={(get (it) :raw)}
-                      skinTone={(funcall skin-tone)}
-                      size={40}
-                      mode="standalone"
-                      animate={t}
-                    />)}
-                </For>
+          <div class={(funcall bubble-class)}>
+            <Show when={(and (not (funcall recalled)) (not (nullish? (funcall quote-obj))))}>
+              <div class="mb-1.5">
+                <button
+                  type="button"
+                  data-testid={(str "im-quote-" (funcall msg-id))}
+                  class="hacos-im-quote-preview-box"
+                  onClick={(lambda (_ev) (call-opt1 (get props :onJumpToMessage) (get (funcall quote-obj) :messageId)))}
+                >
+                  <div class="truncate font-medium text-v2-text-text-base">{(or (get (funcall quote-obj) :senderName) "引用消息")}</div>
+                  <div class="truncate text-v2-text-text-muted">{(or (get (funcall quote-obj) :preview) "")}</div>
+                </button>
+                <Show when={(>= (js-length (funcall quote-chain)) 2)}>
+                  <button
+                    type="button"
+                    class="mt-1 text-[10px] font-medium text-v2-text-text-muted hover:text-v2-text-text-base"
+                    onClick={(lambda (_ev) (funcall set-chain-expanded (not (funcall chain-expanded))))}
+                  >{(str "引用链 (" (js-length (funcall quote-chain)) " 层) " (if (funcall chain-expanded) "▴" "▾"))}</button>
+                  <Show when={(funcall chain-expanded)}>
+                    <div class="mt-1 flex flex-col gap-0.5 rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base p-1.5 text-[11px]">
+                      <For each={(funcall quote-chain)} key={(lambda (qn i) (or (get qn :messageId) (str i)))}>
+                        {(lambda (qn qi)
+                          <button
+                            type="button"
+                            class="block w-full truncate rounded px-1.5 py-0.5 text-left hover:bg-v2-overlay-simple-overlay-hover"
+                            onClick={(lambda (_ev) (call-opt1 (get props :onJumpToMessage) (get (qn) :messageId)))}
+                          >{(str (1+ (qi)) ". " (or (get (qn) :senderName) "成员") "：" (or (get (qn) :preview) ""))}</button>)}
+                      </For>
+                    </div>
+                  </Show>
+                </Show>
               </div>
             </Show>
 
-            <Show when={(not (funcall is-big-emoji))}>
-              <div
-                style={(if (funcall is-collapsed)
-                         (js-object :maxHeight (str (get (funcall collapse-eval) :collapsedMaxHeightPx) "px") :overflow "hidden")
-                         (js-object))}
-              >
-                <Show when={(= (funcall kind) "markdown")}>
-                  <Markdown content={(or (get (funcall msg) :text) "")} />
-                </Show>
+            <Show when={(funcall recalled)}>
+              <div data-testid={(str "im-msg-recalled-" (funcall msg-id))} class="text-[12.5px] italic text-v2-text-text-faint">
+                消息已撤回
+              </div>
+            </Show>
 
-                <Show when={(= (funcall kind) "code")}>
-                  <Code code={(or (get (funcall msg) :text) "")} language={(or (get (funcall msg) :language) "text")} />
-                </Show>
-
-                <Show when={(= (funcall kind) "text")}>
-                  <InlineTokensView text={(or (get (funcall msg) :text) "")} />
-                </Show>
-
-                <Show when={(not (nullish? (funcall post)))}>
-                  <div data-testid={(str "im-post-" (funcall msg-id))} class="flex flex-col gap-1">
-                    <Show when={(get (funcall post) :title)}>
-                      <div class="text-xs font-semibold">{(get (funcall post) :title)}</div>
-                    </Show>
-                    <For each={(or (get (funcall post) :paragraphs) (js-array))} key={(lambda (_r i) (str i))}>
-                      {(lambda (row _ri)
-                        <div class="text-xs leading-relaxed">
-                          <For each={(or (row) (js-array))} key={(lambda (_el j) (str j))}>
-                            {(lambda (el _ei)
-                              (let ((tag (lambda () (get (el) :tag))))
-                                <span class="inline mr-1">
-                                  <Show when={(= (funcall tag) "at")}>
-                                    <span class="hacos-badge hacos-badge-accent">{(str "@" (or (get (el) :userName) "成员"))}</span>
-                                  </Show>
-                                  <Show when={(= (funcall tag) "a")}>
-                                    <a href={(get (el) :href)} target="_blank" rel="noopener noreferrer" class="underline">{(get (el) :text)}</a>
-                                  </Show>
-                                  <Show when={(= (funcall tag) "code_block")}>
-                                    <Code code={(or (get (el) :text) "")} language={(or (get (el) :language) "text")} />
-                                  </Show>
-                                  <Show when={(or (= (funcall tag) "text") (= (funcall tag) "md"))}>
-                                    <span>{(get (el) :text)}</span>
-                                  </Show>
-                                </span>))}
-                          </For>
-                        </div>)}
+            <Show when={(not (funcall recalled))}>
+              <div>
+                <Show when={(funcall is-big-emoji)}>
+                  <div data-testid={(str "im-big-emoji-row-" (funcall msg-id))} class="flex items-center gap-2 py-0.5">
+                    <For each={(get (funcall standalone-analysis) :items)} key={(lambda (_it i) (str i))}>
+                      {(lambda (it _i)
+                        <LarkEmoji
+                          token={(get (it) :token)}
+                          fallback={(get (it) :raw)}
+                          skinTone={(funcall skin-tone)}
+                          size={44}
+                          mode="standalone"
+                          animate={t}
+                        />)}
                     </For>
                   </div>
                 </Show>
 
-                <Show when={(not (nullish? (funcall card)))}>
-                  <div data-testid={(str "im-card2-" (funcall msg-id))} class="hacos-im-card2">
-                    <div class="flex items-center justify-between gap-2">
-                      <span class="text-xs font-semibold">{(or (get (funcall card) :title) "飞书卡片")}</span>
-                      <span class="hacos-badge">Card 2.0</span>
-                    </div>
-                    <Show when={(get (funcall card) :subtitle)}>
-                      <div class="text-[11px] opacity-75">{(get (funcall card) :subtitle)}</div>
+                <Show when={(not (funcall is-big-emoji))}>
+                  <div
+                    style={(if (funcall is-collapsed)
+                             (js-object :maxHeight (str (get (funcall collapse-eval) :collapsedMaxHeightPx) "px") :overflow "hidden")
+                             (js-object))}
+                  >
+                    <Show when={(= (funcall kind) "markdown")}>
+                      <Markdown content={(or (get (funcall msg) :text) "")} />
                     </Show>
-                    <Show when={(get (funcall card) :body)}>
-                      <div class="mt-1"><Markdown content={(get (funcall card) :body)} /></div>
+                    <Show when={(= (funcall kind) "code")}>
+                      <Code code={(or (get (funcall msg) :text) "")} language={(or (get (funcall msg) :language) "text")} />
                     </Show>
-                    <Show when={(> (js-length (or (get (funcall card) :actions) (js-array))) 0)}>
-                      <div class="mt-2 flex flex-wrap gap-1.5">
-                        <For each={(get (funcall card) :actions)} key={(lambda (act i) (or (get act :id) (str i)))}>
-                          {(lambda (act _ai)
-                            <button
-                              type="button"
-                              class="hacos-btn hacos-btn-secondary hacos-btn-xs"
-                              onClick={(lambda (_ev) (call-opt2 (get props :onCardAction) (funcall msg-id) (act)))}
-                            >{(or (get (act) :label) "执行")}</button>)}
+                    <Show when={(= (funcall kind) "text")}>
+                      <InlineTokensView text={(or (get (funcall msg) :text) "")} />
+                    </Show>
+
+                    <Show when={(not (nullish? (funcall post)))}>
+                      <div data-testid={(str "im-post-" (funcall msg-id))} class="flex flex-col gap-1">
+                        <Show when={(get (funcall post) :title)}>
+                          <div class="text-[13px] font-semibold">{(get (funcall post) :title)}</div>
+                        </Show>
+                        <For each={(or (get (funcall post) :paragraphs) (js-array))} key={(lambda (_r i) (str i))}>
+                          {(lambda (row _ri)
+                            <div class="text-[13px] leading-relaxed">
+                              <For each={(or (row) (js-array))} key={(lambda (_el j) (str j))}>
+                                {(lambda (el _ei)
+                                  (let ((tag (lambda () (get (el) :tag))))
+                                    <span class="inline mr-1">
+                                      <Show when={(= (funcall tag) "at")}>
+                                        <span class="hacos-im-mention-pill">{(str "@" (or (get (el) :userName) "成员"))}</span>
+                                      </Show>
+                                      <Show when={(= (funcall tag) "a")}>
+                                        <a href={(get (el) :href)} target="_blank" rel="noopener noreferrer" class="underline text-v2-text-text-accent">{(get (el) :text)}</a>
+                                      </Show>
+                                      <Show when={(= (funcall tag) "code_block")}>
+                                        <Code code={(or (get (el) :text) "")} language={(or (get (el) :language) "text")} />
+                                      </Show>
+                                      <Show when={(or (= (funcall tag) "text") (= (funcall tag) "md"))}>
+                                        <span>{(get (el) :text)}</span>
+                                      </Show>
+                                    </span>))}
+                              </For>
+                            </div>)}
                         </For>
                       </div>
                     </Show>
-                  </div>
-                </Show>
 
-                <Show when={(not (nullish? (funcall doc-card)))}>
-                  <div class="mt-1.5">
-                    <ImFeishuDocCardElx
-                      token={(get (funcall doc-card) :token)}
-                      docType={(get (funcall doc-card) :docType)}
-                      title={(get (funcall doc-card) :title)}
-                      safeUrl={(get (funcall doc-card) :safeUrl)}
-                      displayUrl={(get (funcall doc-card) :displayUrl)}
-                      canPreview={(get (funcall doc-card) :canPreview)}
-                      onPreview={(lambda () (call-opt1 (get props :onPreviewDoc) (funcall doc-card)))}
-                      onOpenExternal={(lambda () (call-opt1 (get props :onOpenUrl) (get (funcall doc-card) :safeUrl)))}
-                    />
-                  </div>
-                </Show>
-
-                <Show when={(not (nullish? (funcall media)))}>
-                  <div data-testid={(str "im-media-" (funcall msg-id))} class="hacos-im-media-card">
-                    <Show when={(= (get (funcall media) :kind) "image")}>
-                      <img
-                        src={(get (funcall media) :url)}
-                        alt={(or (get (funcall media) :name) "图片")}
-                        class="max-h-56 rounded object-contain"
-                      />
+                    <Show when={(not (nullish? (funcall card)))}>
+                      <div data-testid={(str "im-card2-" (funcall msg-id))} class="hacos-im-card2">
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="text-[13px] font-semibold">{(or (get (funcall card) :title) "飞书卡片")}</span>
+                          <span class="hacos-badge">Card 2.0</span>
+                        </div>
+                        <Show when={(get (funcall card) :subtitle)}>
+                          <div class="text-[11px] text-v2-text-text-muted">{(get (funcall card) :subtitle)}</div>
+                        </Show>
+                        <Show when={(get (funcall card) :body)}>
+                          <div class="mt-1"><Markdown content={(get (funcall card) :body)} /></div>
+                        </Show>
+                        <Show when={(> (js-length (or (get (funcall card) :actions) (js-array))) 0)}>
+                          <div class="mt-2 flex flex-wrap gap-1.5">
+                            <For each={(get (funcall card) :actions)} key={(lambda (act i) (or (get act :id) (str i)))}>
+                              {(lambda (act _ai)
+                                <button
+                                  type="button"
+                                  class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+                                  onClick={(lambda (_ev) (call-opt2 (get props :onCardAction) (funcall msg-id) (act)))}
+                                >{(or (get (act) :label) "执行")}</button>)}
+                            </For>
+                          </div>
+                        </Show>
+                      </div>
                     </Show>
-                    <Show when={(not (= (get (funcall media) :kind) "image"))}>
-                      <div class="flex items-center justify-between gap-2 text-xs">
-                        <span class="truncate font-mono">{(or (get (funcall media) :name) (get (funcall media) :url))}</span>
-                        <span class="opacity-70">{(format-size-bytes (get (funcall media) :sizeBytes))}</span>
+
+                    <Show when={(not (nullish? (funcall doc-card)))}>
+                      <div class="mt-1.5">
+                        <ImFeishuDocCardElx
+                          token={(get (funcall doc-card) :token)}
+                          docType={(get (funcall doc-card) :docType)}
+                          title={(get (funcall doc-card) :title)}
+                          safeUrl={(get (funcall doc-card) :safeUrl)}
+                          displayUrl={(get (funcall doc-card) :displayUrl)}
+                          canPreview={(get (funcall doc-card) :canPreview)}
+                          onPreview={(get props :onPreviewDoc)}
+                        />
+                      </div>
+                    </Show>
+
+                    <Show when={(not (nullish? (funcall media)))}>
+                      <div data-testid={(str "im-media-" (funcall msg-id))} class="hacos-im-media-card">
+                        <Show when={(= (get (funcall media) :kind) "image")}>
+                          <button type="button" class="block border-0 bg-transparent p-0 cursor-pointer" onClick={(lambda (_ev) (funcall set-lightbox-open t))}>
+                            <img src={(get (funcall media) :url)} alt={(or (get (funcall media) :name) "图片")} class="max-h-56 rounded-lg object-contain" />
+                          </button>
+                          <Show when={(funcall lightbox-open)}>
+                            <div class="elide-dialog-backdrop" onClick={(lambda (_ev) (funcall set-lightbox-open false))}>
+                              <img src={(get (funcall media) :url)} alt={(or (get (funcall media) :name) "图片预览")} class="max-h-[85vh] max-w-[90vw] rounded-xl shadow-lg" />
+                            </div>
+                          </Show>
+                        </Show>
+                        <Show when={(= (get (funcall media) :kind) "video")}>
+                          <video src={(get (funcall media) :url)} controls={t} class="max-h-56 rounded-lg" />
+                        </Show>
+                        <Show when={(not (or (= (get (funcall media) :kind) "image") (= (get (funcall media) :kind) "video")))}>
+                          <div class="flex items-center justify-between gap-2 text-xs">
+                            <span class="font-medium truncate">{(or (get (funcall media) :name) "附件文件")}</span>
+                            <span class="font-mono text-[10px] text-v2-text-text-faint">{(format-size-bytes (get (funcall media) :sizeBytes))}</span>
+                          </div>
+                        </Show>
+                      </div>
+                    </Show>
+
+                    <Show when={(not (nullish? (funcall audio)))}>
+                      <div class="mt-1.5">
+                        <ImAudioPlayerElx audio={(funcall audio)} />
                       </div>
                     </Show>
                   </div>
-                </Show>
 
-                <Show when={(not (nullish? (funcall audio)))}>
-                  <div class="mt-1.5">
-                    <ImAudioPlayerElx audio={(funcall audio)} />
-                  </div>
+                  <Show when={(funcall is-collapsible)}>
+                    <button
+                      type="button"
+                      data-testid={(str "im-collapse-toggle-" (funcall msg-id))}
+                      class="mt-1 text-[11px] font-medium text-v2-text-text-accent hover:underline"
+                      onClick={(lambda (_ev) (funcall set-expanded (not (funcall expanded))))}
+                    >{(if (funcall expanded) "收起长消息" (str "展开全部 (" (get (funcall collapse-eval) :lineCount) " 行)"))}</button>
+                  </Show>
                 </Show>
               </div>
             </Show>
-
-            <Show when={(funcall is-collapsible)}>
-              <button
-                type="button"
-                data-testid={(str "im-collapse-toggle-" (funcall msg-id))}
-                class="hacos-btn hacos-btn-ghost hacos-btn-xs mt-1"
-                onClick={(lambda (_ev) (funcall set-expanded (not (funcall expanded))))}
-              >{(if (funcall expanded) (get (funcall collapse-eval) :collapseLabel) (get (funcall collapse-eval) :expandLabel))}</button>
-            </Show>
           </div>
-        </Show>
 
-        <Show when={(> (js-length (funcall reactions)) 0)}>
-          <div data-testid={(str "im-reactions-" (funcall msg-id))} class="mt-2 flex flex-wrap gap-1">
-            <For each={(funcall reactions)} key={(lambda (r i) (or (get r :code) (str i)))}>
-              {(lambda (rx _ri)
+          <ImReactionBarElx
+            messageId={(funcall msg-id)}
+            reactions={(funcall reactions)}
+            onToggle={(get props :onToggleReaction)}
+            onTogglePicker={(lambda () (funcall set-picker-open (not (funcall picker-open))))}
+          />
+
+          <Show when={(not (funcall recalled))}>
+            <div class="hacos-im-msg-actions relative">
+              <Show when={(= (value-type (get props :onReply)) "function")}>
                 <button
                   type="button"
-                  data-testid={(str "im-reaction-chip-" (funcall msg-id) "-" (get (rx) :code))}
-                  class={(if (get (rx) :reacted) "hacos-im-reaction-chip active" "hacos-im-reaction-chip")}
-                  onClick={(lambda (_ev) (call-opt2 (get props :onToggleReaction) (funcall msg-id) (get (rx) :code)))}
+                  data-testid={(str "im-reply-" (funcall msg-id))}
+                  class="hacos-im-action-link"
+                  onClick={(lambda (_ev) (call-opt1 (get props :onReply) (funcall msg)))}
+                >回复</button>
+              </Show>
+              <Show when={(= (value-type (get props :onOpenThread)) "function")}>
+                <button
+                  type="button"
+                  data-testid={(str "im-open-thread-" (funcall msg-id))}
+                  class="hacos-im-action-link"
+                  onClick={(lambda (_ev) (call-opt1 (get props :onOpenThread) (funcall msg)))}
                 >
-                  <LarkEmoji token={(get (rx) :code)} skinTone={(funcall skin-tone)} size={14} mode="inline" />
-                  <span>{(or (get (rx) :count) 1)}</span>
-                </button>)}
-            </For>
-          </div>
-        </Show>
+                  <span>{(if (> (or (get (funcall msg) :threadReplyCount) 0) 0)
+                           (str "话题 (" (get (funcall msg) :threadReplyCount) ")")
+                           "话题")}</span>
+                  <Show when={(> (or (get props :threadUnreadCount) 0) 0)}>
+                    <span class="hacos-im-unread-pill ml-1">{(get props :threadUnreadCount)}</span>
+                  </Show>
+                </button>
+              </Show>
+              <Show when={(= (value-type (get props :onQuoteToInlineAi)) "function")}>
+                <button
+                  type="button"
+                  data-testid={(str "im-quote-ai-" (funcall msg-id))}
+                  class="hacos-im-action-link"
+                  onClick={(lambda (_ev) (call-opt1 (get props :onQuoteToInlineAi) (funcall msg)))}
+                >引用到 AI</button>
+              </Show>
+              <button
+                type="button"
+                data-testid={(str "im-open-picker-" (funcall msg-id))}
+                class="hacos-im-action-link"
+                onClick={(lambda (_ev) (funcall set-picker-open (not (funcall picker-open))))}
+              >表情</button>
 
-        <div class="mt-2 flex flex-wrap items-center gap-1.5">
-          <Show when={(and (not (funcall compact)) (= (value-type (get props :onOpenThread)) "function"))}>
-            <button
-              type="button"
-              data-testid={(str "im-open-thread-" (funcall msg-id))}
-              class="hacos-btn hacos-btn-ghost hacos-btn-xs"
-              onClick={(lambda (_ev) (call-opt1 (get props :onOpenThread) (funcall msg)))}
-            >{(if (> (or (get (funcall msg) :threadReplyCount) 0) 0)
-                (str "话题 (" (get (funcall msg) :threadReplyCount) ")")
-                "回复话题")}</button>
-          </Show>
-          <Show when={(= (value-type (get props :onQuoteToInlineAi)) "function")}>
-            <button
-              type="button"
-              data-testid={(str "im-quote-ai-" (funcall msg-id))}
-              class="hacos-btn hacos-btn-ghost hacos-btn-xs"
-              onClick={(lambda (_ev) (call-opt1 (get props :onQuoteToInlineAi) (funcall msg)))}
-            >引用到 Inline AI</button>
-          </Show>
-          <button
-            type="button"
-            data-testid={(str "im-react-picker-btn-" (funcall msg-id))}
-            class="hacos-btn hacos-btn-ghost hacos-btn-xs"
-            onClick={(lambda (_ev) (funcall set-picker-open (not (funcall picker-open))))}
-          >表情</button>
-        </div>
-
-        <Show when={(funcall picker-open)}>
-          <div data-testid={(str "im-react-picker-" (funcall msg-id))} class="mt-1.5 hacos-card flex flex-col gap-1.5">
-            <div class="flex items-center gap-1">
-              <For each={(js-array "THUMBSUP" "OK" "APPLAUSE" "THANKS" "HEART" "PARTY")} key={(lambda (c _i) c)}>
-                {(lambda (c _i)
-                  <button
-                    type="button"
-                    data-testid={(str "im-pick-emoji-" (funcall msg-id) "-" (c))}
-                    class="hacos-btn hacos-btn-ghost hacos-btn-xs"
-                    onClick={(lambda (_ev)
-                                (call-opt2 (get props :onToggleReaction) (funcall msg-id) (c))
+              <Show when={(funcall picker-open)}>
+                <div class="hacos-im-msg-picker-anchor">
+                  <ImReactionPickerElx
+                    open={t}
+                    skinTone={(funcall skin-tone)}
+                    onSkinToneChange={(lambda (tid) (funcall set-skin-tone tid))}
+                    onSelect={(lambda (code _tone)
+                                (call-opt2 (get props :onToggleReaction) (funcall msg-id) code)
                                 (funcall set-picker-open false))}
-                  >
-                    <LarkEmoji token={(c)} skinTone={(funcall skin-tone)} size={16} mode="inline" />
-                  </button>)}
-              </For>
+                    onClose={(lambda () (funcall set-picker-open false))}
+                  />
+                </div>
+              </Show>
             </div>
-            <div class="flex items-center gap-1 text-[10.5px]">
-              <span class="opacity-70">肤色:</span>
-              <For each={LARK_EMOJI_SKIN_TONES} key={(lambda (tn _i) (get tn :id))}>
-                {(lambda (tn _i)
-                  <button
-                    type="button"
-                    data-testid={(str "im-tone-" (get (tn) :id))}
-                    class={(if (= (funcall skin-tone) (get (tn) :id)) "hacos-btn hacos-btn-primary hacos-btn-xs" "hacos-btn hacos-btn-ghost hacos-btn-xs")}
-                    onClick={(lambda (_ev) (funcall set-skin-tone (get (tn) :id)))}
-                  >{(get (tn) :label)}</button>)}
-              </For>
-            </div>
-          </div>
-        </Show>
+          </Show>
+        </div>
       </article>))
 
-  (export ImMessageContentElx InlineTokensView format-size-bytes))
+  (export ImMessageContentElx))

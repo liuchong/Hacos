@@ -1,0 +1,34 @@
+(module hacos.app.im.selection_toolbar
+  (import "elide/dom" Show)
+
+  (defun wrap-selection-text (text start end before after)
+    (let* ((s (Math/max 0 (Math/min start (js-length text))))
+           (e (Math/max s (Math/min end (js-length text))))
+           (selected (js-call text :slice s e))
+           (prefix (js-call text :slice 0 s))
+           (suffix (js-call text :slice e)))
+      (js-object
+        :nextText (str prefix before selected after suffix)
+        :nextStart (+ s (js-length before))
+        :nextEnd (+ s (js-length before) (js-length selected)))))
+
+  (defun ImSelectionToolbarElx (props)
+    (let* ((sel (lambda () (get props :selection)))
+           (visible (lambda ()
+                      (let ((s (funcall sel)))
+                        (and (not (nullish? s))
+                             (> (- (or (get s :end) 0) (or (get s :start) 0)) 0)))))
+           (apply-wrap (lambda (before after)
+                         (when (= (value-type (get props :onWrap)) "function")
+                           (js-call props :onWrap before after)))))
+      <Show when={(funcall visible)}>
+        <div data-testid="im-selection-toolbar" class="hacos-im-selection-toolbar" role="toolbar" aria-label="选区格式工具条">
+          <button type="button" title="加粗" class="hacos-im-sel-btn font-bold" onClick={(lambda (_ev) (funcall apply-wrap "**" "**"))}>B</button>
+          <button type="button" title="斜体" class="hacos-im-sel-btn italic" onClick={(lambda (_ev) (funcall apply-wrap "*" "*"))}>I</button>
+          <button type="button" title="删除线" class="hacos-im-sel-btn line-through" onClick={(lambda (_ev) (funcall apply-wrap "~~" "~~"))}>S</button>
+          <button type="button" title="行内代码" class="hacos-im-sel-btn font-mono" onClick={(lambda (_ev) (funcall apply-wrap "`" "`"))}>{"`c`"}</button>
+          <button type="button" title="插入链接" class="hacos-im-sel-btn" onClick={(lambda (_ev) (funcall apply-wrap "[" "](https://)"))}>链接</button>
+        </div>
+      </Show>))
+
+  (export wrap-selection-text ImSelectionToolbarElx))

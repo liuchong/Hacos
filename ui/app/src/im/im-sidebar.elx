@@ -1,0 +1,566 @@
+(module hacos.app.im.sidebar
+  (import "elide/core" signal)
+  (import "elide/dom" Show For)
+  (import "./icons.elx"
+    ImBellIcon ImBellOffIcon ImBroomIcon ImCheckAllIcon
+    ImEyeIcon ImEyeOffIcon ImPinIcon ImRefreshIcon ImGridIcon ImListIcon ImLarkLogoIcon)
+  (import "./avatar.elx"
+    ImAvatarElx ImEntityBadgeElx ImChatTagBadgeElx ImExternalBadgeElx ImChannelBadgeElx)
+  (import "./policy.eli" compute-visible-unread-count)
+
+  (defun partition-pinned-conversations (convs)
+    (let ((pinned (js-array))
+          (regular (js-array)))
+      (js-call (or convs (js-array)) :forEach (lambda (c)
+        (if (get c :pinned)
+          (js-call pinned :push c)
+          (js-call regular :push c))))
+      (js-object :pinned pinned :regular regular)))
+
+  (defun resolve-collapsed-pinned-visible (pinned active-id held-id)
+    (let ((active-held (when (and held-id active-id (= held-id active-id)) held-id)))
+      (js-call (or pinned (js-array)) :filter (lambda (c)
+        (or (> (or (get c :unreadCount) 0) 0)
+            (and active-held (= (get c :conversationId) active-held)))))))
+
+  (defun format-unread-label (count)
+    (if (> count 99) "99+" (str count)))
+
+  (defun format-chat-kind (conv)
+    (let ((tp (or (get conv :type) (get conv :chatType) "group")))
+      (cond
+        ((= tp "p2p") "私聊")
+        ((= tp "topic") "话题群")
+        (t "群聊"))))
+
+  (defun ImSidebarElx (props)
+    (let* ((tab-pair (signal "conversations"))
+           (view-tab (aref tab-pair 0))
+           (set-view-tab (aref tab-pair 1))
+           (layout-pair (signal (or (get props :initialPinnedLayout) "list")))
+           (pinned-layout (aref layout-pair 0))
+           (set-pinned-layout (aref layout-pair 1))
+           (collapsed-pair (signal false))
+           (pinned-collapsed (aref collapsed-pair 0))
+           (set-pinned-collapsed (aref collapsed-pair 1))
+           (grid-exp-pair (signal false))
+           (grid-expanded (aref grid-exp-pair 0))
+           (set-grid-expanded (aref grid-exp-pair 1))
+           (held-pair (signal nil))
+           (held-pinned-id (aref held-pair 0))
+           (set-held-pinned-id (aref held-pair 1))
+           (popup-pair (signal false))
+           (popup-open (aref popup-pair 0))
+           (set-popup-open (aref popup-pair 1))
+           (in-app-pair (signal t))
+           (in-app-popup (aref in-app-pair 0))
+           (set-in-app-popup (aref in-app-pair 1))
+           (sys-pop-pair (signal t))
+           (sys-popup (aref sys-pop-pair 0))
+           (set-sys-popup (aref sys-pop-pair 1))
+           (ctx-pair (signal nil))
+           (ctx-menu (aref ctx-pair 0))
+           (set-ctx-menu (aref ctx-pair 1))
+
+           (conversations (lambda () (or (get props :conversations) (js-array))))
+           (topics (lambda () (or (get props :topics) (js-array))))
+           (active-id (lambda () (or (get props :activeConversationId) "")))
+           (search-query (lambda () (or (get props :searchQuery) "")))
+           (stealth-read (lambda () (not (not (get props :stealthRead)))))
+           (account (lambda () (or (get props :account) (js-object :connected false :region "lark"))))
+           (region (lambda () (or (get (funcall account) :region) "lark")))
+           (lark-label (lambda () (if (= (funcall region) "feishu") "飞书" "Lark")))
+
+           (partitioned (lambda () (partition-pinned-conversations (funcall conversations))))
+           (pinned-list (lambda () (get (funcall partitioned) :pinned)))
+           (regular-list (lambda () (get (funcall partitioned) :regular)))
+           (pinned-icons? (lambda () (= (funcall pinned-layout) "icons")))
+           (visible-pinned-rows (lambda ()
+                                  (if (funcall pinned-collapsed)
+                                    (resolve-collapsed-pinned-visible (funcall pinned-list) (funcall active-id) (funcall held-pinned-id))
+                                    (funcall pinned-list))))
+           (pinned-unread-total (lambda ()
+                                  (let ((sum 0))
+                                    (js-call (funcall pinned-list) :forEach (lambda (c)
+                                      (unless (get c :muted)
+                                        (setq sum (+ sum (or (get c :unreadCount) 0))))))
+                                    sum)))
+           (total-unread (lambda ()
+                           (let ((sum 0))
+                             (js-call (funcall conversations) :forEach (lambda (c)
+                               (setq sum (+ sum (or (get c :unreadCount) 0)))))
+                             sum)))
+           (topics-unread-total (lambda ()
+                                  (let ((sum 0))
+                                    (js-call (funcall topics) :forEach (lambda (tp)
+                                      (setq sum (+ sum (or (get tp :unreadCount) 0)))))
+                                    sum)))
+           (select-conv (lambda (conv)
+                          (let ((cid (get conv :conversationId)))
+                            (if (and (get conv :pinned) (funcall pinned-collapsed) (> (or (get conv :unreadCount) 0) 0))
+                              (funcall set-held-pinned-id cid)
+                              (unless (and (funcall held-pinned-id) (= cid (funcall held-pinned-id)))
+                                (funcall set-held-pinned-id nil)))
+                            (when (= (value-type (get props :onSelectConversation)) "function")
+                              (js-call props :onSelectConversation cid)))))
+           (render-row
+             (lambda (conv-sig is-pinned-row)
+               (let* ((cid (lambda () (get (conv-sig) :conversationId)))
+                      (active (lambda () (= (funcall cid) (funcall active-id))))
+                      (raw-unread (lambda () (or (get (conv-sig) :unreadCount) 0)))
+                      (vis-unread (lambda () (compute-visible-unread-count (conv-sig))))
+                      (muted (lambda () (not (not (get (conv-sig) :muted)))))
+                      (pinned (lambda () (not (not (get (conv-sig) :pinned))))))
+                 <div
+                   data-testid={(str "im-conv-row-" (funcall cid))}
+                   onContextMenu={(lambda (ev)
+                                    (js-call ev :preventDefault)
+                                    (js-call ev :stopPropagation)
+                                    (funcall set-ctx-menu (js-object :conv (conv-sig) :x (get ev :clientX) :y (get ev :clientY))))}
+                   class={(str "hacos-im-conv-item "
+                               (if (funcall active)
+                                 "active"
+                                 (if is-pinned-row "pinned-row" "")))}
+                 >
+                   <Show when={(funcall active)}>
+                     <span aria-hidden="true" class="hacos-im-conv-active-bar" />
+                   </Show>
+                   <button
+                     type="button"
+                     data-testid={(str "im-conv-select-" (funcall cid))}
+                     class="hacos-im-conv-main-btn"
+                     onClick={(lambda (_ev) (funcall select-conv (conv-sig)))}
+                   >
+                     <ImAvatarElx
+                       name={(get (conv-sig) :title)}
+                       avatarUrl={(get (conv-sig) :avatarUrl)}
+                       entityKind={(get (conv-sig) :p2pTargetKind)}
+                       size={34}
+                       shape="rounded"
+                     />
+                     <div class="min-w-0 flex-1">
+                       <div class="flex items-center justify-between gap-1.5">
+                         <div class="flex min-w-0 items-center gap-1">
+                           <Show when={(funcall pinned)}>
+                             <span title="置顶会话" class="inline-flex shrink-0 items-center text-v2-text-text-accent">
+                               <ImPinIcon size={11} filled={t} />
+                             </span>
+                           </Show>
+                           <span class={(if (funcall active) "truncate text-[13px] font-semibold text-v2-text-text-accent" "truncate text-[13px] font-medium text-v2-text-text-base")}>
+                             {(or (get (conv-sig) :title) "飞书会话")}
+                           </span>
+                           <ImEntityBadgeElx kind={(get (conv-sig) :p2pTargetKind)} compact={t} />
+                           <ImChatTagBadgeElx tag={(get (conv-sig) :chatTag)} compact={t} />
+                           <ImExternalBadgeElx show={(get (conv-sig) :external)} compact={t} />
+                         </div>
+                         <div class="flex shrink-0 items-center gap-1">
+                           <Show when={(get (conv-sig) :timeLabel)}>
+                             <span class="text-[10px] tabular-nums text-v2-text-text-faint">{(get (conv-sig) :timeLabel)}</span>
+                           </Show>
+                           <ImChannelBadgeElx region={(funcall region)} />
+                         </div>
+                       </div>
+
+                       <div class="mt-0.5 flex items-center justify-between gap-1.5">
+                         <span class="truncate text-[11.5px] text-v2-text-text-muted">
+                           {(or (get (conv-sig) :lastPreview) (format-chat-kind (conv-sig)))}
+                         </span>
+                         <div class="flex shrink-0 items-center gap-1">
+                           <Show when={(and (not (funcall muted)) (> (funcall vis-unread) 0))}>
+                             <span
+                               data-testid={(str "im-unread-" (funcall cid))}
+                               data-unread-count={(str (funcall vis-unread))}
+                               class="hacos-im-unread-pill"
+                             >{(format-unread-label (funcall vis-unread))}</span>
+                           </Show>
+                           <Show when={(funcall muted)}>
+                             <Show when={(> (funcall raw-unread) 0)}>
+                               <span
+                                 data-testid={(str "im-muted-unread-" (funcall cid))}
+                                 title={(str "有 " (funcall raw-unread) " 条未读（已免打扰）")}
+                                 class="hacos-im-unread-pill muted"
+                               >{(format-unread-label (funcall raw-unread))}</span>
+                             </Show>
+                             <span title="已开启消息免打扰" class="inline-flex items-center text-v2-text-text-faint">
+                               <ImBellOffIcon size={12} />
+                             </span>
+                           </Show>
+                         </div>
+                       </div>
+                     </div>
+                   </button>
+                   <div class="hacos-im-conv-hover-ops">
+                     <button
+                       type="button"
+                       data-testid={(str "im-conv-pin-" (funcall cid))}
+                       title={(if (funcall pinned) "取消置顶" "置顶会话")}
+                       class="hacos-im-mini-op-btn"
+                       onClick={(lambda (ev)
+                                  (js-call ev :stopPropagation)
+                                  (when (= (value-type (get props :onTogglePin)) "function")
+                                    (js-call props :onTogglePin (funcall cid))))}
+                     >
+                       <ImPinIcon size={11} filled={(funcall pinned)} />
+                     </button>
+                     <button
+                       type="button"
+                       data-testid={(str "im-conv-mute-" (funcall cid))}
+                       title={(if (funcall muted) "取消免打扰" "消息免打扰")}
+                       class="hacos-im-mini-op-btn"
+                       onClick={(lambda (ev)
+                                  (js-call ev :stopPropagation)
+                                  (when (= (value-type (get props :onToggleMute)) "function")
+                                    (js-call props :onToggleMute (funcall cid))))}
+                     >
+                       <Show when={(funcall muted)} fallback={<ImBellIcon size={11} />}>
+                         <ImBellOffIcon size={11} />
+                       </Show>
+                     </button>
+                   </div>
+                 </div>))))
+      <aside data-testid="im-sidebar" class="hacos-im-sidebar">
+        <div class="hacos-im-sidebar-top">
+          <div class="flex h-10 items-center justify-between gap-2 px-3">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span data-testid="im-sidebar-title" class="whitespace-nowrap text-[13.5px] font-semibold text-v2-text-text-base">消息</span>
+              <Show when={(> (funcall total-unread) 0)}>
+                <span class="hacos-im-unread-pill">{(format-unread-label (funcall total-unread))}</span>
+              </Show>
+            </div>
+            <div class="flex items-center gap-0.5">
+              <button
+                type="button"
+                data-testid="im-connect-lark"
+                title={(if (get (funcall account) :connected)
+                         (str (funcall lark-label) "：" (or (get (funcall account) :displayName) "已连接"))
+                         (str (funcall lark-label) "：未连接（点击配置）"))}
+                class="hacos-im-hdr-icon-btn relative"
+                onClick={(lambda (_ev)
+                           (when (= (value-type (get props :onOpenConnect)) "function")
+                             (js-call props :onOpenConnect)))}
+              >
+                <ImLarkLogoIcon size={13} class={(if (get (funcall account) :connected) "" "opacity-50")} />
+                <span class={(if (get (funcall account) :connected) "hacos-im-status-dot online" "hacos-im-status-dot offline")} />
+              </button>
+              <button
+                type="button"
+                data-testid="im-refresh-btn"
+                title="刷新会话列表"
+                class="hacos-im-hdr-icon-btn"
+                onClick={(lambda (_ev)
+                           (when (= (value-type (get props :onRefresh)) "function")
+                             (js-call props :onRefresh)))}
+              >
+                <ImRefreshIcon size={13} />
+              </button>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-1 px-2.5 pb-1.5">
+            <div class="flex items-center gap-0.5 relative">
+              <button
+                type="button"
+                data-testid="im-popup-settings-trigger"
+                title="弹窗提醒设置"
+                class={(if (funcall popup-open) "hacos-im-hdr-icon-btn active" "hacos-im-hdr-icon-btn")}
+                onClick={(lambda (_ev) (funcall set-popup-open (not (funcall popup-open))))}
+              >
+                <Show when={(and (not (funcall in-app-popup)) (not (funcall sys-popup)))} fallback={<ImBellIcon size={13} />}>
+                  <ImBellOffIcon size={13} />
+                </Show>
+              </button>
+              <Show when={(funcall popup-open)}>
+                <div data-testid="im-popup-settings-popover" class="hacos-im-popup-popover">
+                  <div class="mb-2 text-[11px] font-medium text-v2-text-text-faint">弹窗提醒</div>
+                  <label class="flex items-center justify-between gap-2 py-1 text-[12px] cursor-pointer">
+                    <span>应用内弹窗</span>
+                    <input type="checkbox" checked={(funcall in-app-popup)} onChange={(lambda (ev) (funcall set-in-app-popup (get (get ev :target) :checked)))} />
+                  </label>
+                  <label class="flex items-center justify-between gap-2 py-1 text-[12px] cursor-pointer">
+                    <span>系统通知栏</span>
+                    <input type="checkbox" checked={(funcall sys-popup)} onChange={(lambda (ev) (funcall set-sys-popup (get (get ev :target) :checked)))} />
+                  </label>
+                </div>
+              </Show>
+
+              <button
+                type="button"
+                data-testid="im-stealth-read-toggle"
+                aria-pressed={(if (funcall stealth-read) "true" "false")}
+                title={(if (funcall stealth-read) "隐身读已开启：暂不自动同步已读回执" "隐身读已关闭：点击开启隐身读")}
+                class={(if (funcall stealth-read) "hacos-im-hdr-icon-btn active" "hacos-im-hdr-icon-btn")}
+                onClick={(lambda (_ev)
+                           (when (= (value-type (get props :onToggleStealthRead)) "function")
+                             (js-call props :onToggleStealthRead)))}
+              >
+                <Show when={(funcall stealth-read)} fallback={<ImEyeIcon size={14} />}>
+                  <ImEyeOffIcon size={14} />
+                </Show>
+              </button>
+
+              <button
+                type="button"
+                data-testid="im-clear-all-unread-btn"
+                title="清空全部未读（仅本地）"
+                disabled={(= (funcall total-unread) 0)}
+                class="hacos-im-hdr-icon-btn"
+                onClick={(lambda (_ev)
+                           (when (= (value-type (get props :onClearAllUnread)) "function")
+                             (js-call props :onClearAllUnread)))}
+              >
+                <ImBroomIcon size={13} />
+              </button>
+
+              <button
+                type="button"
+                data-testid="im-sync-all-read-btn"
+                title="标记全部已读（同步到服务器）"
+                class="hacos-im-hdr-icon-btn"
+                onClick={(lambda (_ev)
+                           (when (= (value-type (get props :onSyncAllRead)) "function")
+                             (js-call props :onSyncAllRead)))}
+              >
+                <ImCheckAllIcon size={13} />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              data-testid="im-pinned-layout-toggle"
+              title={(if (funcall pinned-icons?) "置顶会话：图标网格（切换为可折叠列表）" "置顶会话：可折叠列表（切换为图标网格）")}
+              class={(if (funcall pinned-icons?) "hacos-im-hdr-icon-btn active" "hacos-im-hdr-icon-btn")}
+              onClick={(lambda (_ev) (funcall set-pinned-layout (if (funcall pinned-icons?) "list" "icons")))}
+            >
+              <Show when={(funcall pinned-icons?)} fallback={<ImListIcon size={13} />}>
+                <ImGridIcon size={13} />
+              </Show>
+            </button>
+          </div>
+
+          <div class="px-2.5 pb-2">
+            <input
+              type="search"
+              data-testid="im-conv-search"
+              placeholder={(if (= (funcall view-tab) "topics") "搜索话题或所属会话..." "搜索会话...")}
+              value={(funcall search-query)}
+              onInput={(lambda (ev)
+                         (when (= (value-type (get props :onSearchChange)) "function")
+                           (js-call props :onSearchChange (get (get ev :target) :value))))}
+              class="hacos-im-search-input"
+            />
+          </div>
+
+          <div class="flex items-center justify-between gap-1.5 px-2.5 pb-2">
+            <div class="hacos-im-seg-group">
+              <button
+                type="button"
+                data-testid="im-tab-conversations"
+                class={(if (= (funcall view-tab) "conversations") "hacos-im-seg-btn active" "hacos-im-seg-btn")}
+                onClick={(lambda (_ev) (funcall set-view-tab "conversations"))}
+              >会话</button>
+              <button
+                type="button"
+                data-testid="im-tab-topics"
+                class={(if (= (funcall view-tab) "topics") "hacos-im-seg-btn active flex items-center gap-1" "hacos-im-seg-btn flex items-center gap-1")}
+                onClick={(lambda (_ev) (funcall set-view-tab "topics"))}
+              >
+                <span>话题</span>
+                <Show when={(> (js-length (funcall topics)) 0)}>
+                  <span class="rounded-full bg-v2-background-bg-layer-02 px-1 text-[9.5px] text-v2-text-text-muted">
+                    {(js-length (funcall topics))}
+                  </span>
+                </Show>
+                <Show when={(> (funcall topics-unread-total) 0)}>
+                  <span data-testid="im-tab-topics-unread" class="hacos-im-unread-pill">
+                    {(format-unread-label (funcall topics-unread-total))}
+                  </span>
+                </Show>
+              </button>
+            </div>
+            <button
+              type="button"
+              class="hacos-im-connect-chip"
+              onClick={(lambda (_ev)
+                         (when (= (value-type (get props :onOpenConnect)) "function")
+                           (js-call props :onOpenConnect)))}
+            >
+              <ImLarkLogoIcon size={11} />
+              <span>{(if (get (funcall account) :connected) (funcall lark-label) "连接飞书")}</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto py-1.5" data-testid="im-conv-list" onClick={(lambda (_ev) (funcall set-ctx-menu nil))}>
+          <Show
+            when={(= (funcall view-tab) "conversations")}
+            fallback={
+              <div data-testid="im-topics-list" class="flex flex-col gap-0.5 px-1.5">
+                <Show
+                  when={(> (js-length (funcall topics)) 0)}
+                  fallback={<div class="px-4 py-8 text-center text-[12px] text-v2-text-text-faint">暂无话题，点击消息“话题”可查看或发起讨论。</div>}
+                >
+                  <For each={(funcall topics)} key={(lambda (tp i) (or (get tp :threadId) (str i)))}>
+                    {(lambda (tp _i)
+                      <button
+                        type="button"
+                        data-testid={(str "im-topic-item-" (get (tp) :threadId))}
+                        class="hacos-im-topic-card"
+                        onClick={(lambda (_ev)
+                                   (when (= (value-type (get props :onSelectTopic)) "function")
+                                     (js-call props :onSelectTopic (tp))))}
+                      >
+                        <div class="flex items-center justify-between gap-1.5">
+                          <span class="truncate text-[11px] font-medium text-v2-text-text-accent">
+                            {(str "群聊 · " (or (get (tp) :conversationTitle) "协作群"))}
+                          </span>
+                          <div class="flex shrink-0 items-center gap-1">
+                            <span class="text-[10px] text-v2-text-text-faint">{(or (get (tp) :timeLabel) "")}</span>
+                            <ImChannelBadgeElx region={(funcall region)} />
+                          </div>
+                        </div>
+                        <div class="truncate text-[12px] font-medium text-v2-text-text-base">
+                          {(str (or (get (tp) :author) "成员") "：" (or (get (tp) :rootText) ""))}
+                        </div>
+                        <div class="flex items-center justify-between gap-2 text-[11px] text-v2-text-text-muted">
+                          <span class="truncate">{(or (get (tp) :latestText) "点击查看话题详情")}</span>
+                          <div class="flex shrink-0 items-center gap-1">
+                            <Show when={(> (or (get (tp) :unreadCount) 0) 0)}>
+                              <span class="hacos-im-unread-pill">{(format-unread-label (get (tp) :unreadCount))}</span>
+                            </Show>
+                            <span class="font-medium text-v2-text-text-base">{(str (Math/max 1 (or (get (tp) :replyCount) 1)) " 条回复")}</span>
+                          </div>
+                        </div>
+                      </button>)}
+                  </For>
+                </Show>
+              </div>
+            }
+          >
+            <Show when={(> (js-length (funcall pinned-list)) 0)}>
+              <div data-testid="im-pinned-section" class="hacos-im-pinned-section">
+                <Show
+                  when={(funcall pinned-icons?)}
+                  fallback={
+                    <div>
+                      <button
+                        type="button"
+                        data-testid="im-pinned-collapse-btn"
+                        class="hacos-im-pinned-header"
+                        onClick={(lambda (_ev) (funcall set-pinned-collapsed (not (funcall pinned-collapsed))))}
+                      >
+                        <span>{(str (if (funcall pinned-collapsed) "▸ " "▾ ") "置顶会话 (" (js-length (funcall pinned-list)) ")")}</span>
+                        <Show when={(and (funcall pinned-collapsed) (> (funcall pinned-unread-total) 0))}>
+                          <span data-testid="im-pinned-collapsed-unread" class="hacos-im-unread-pill">
+                            {(format-unread-label (funcall pinned-unread-total))}
+                          </span>
+                        </Show>
+                      </button>
+                      <Show when={(> (js-length (funcall visible-pinned-rows)) 0)}>
+                        <div class="flex flex-col gap-0.5 mt-0.5">
+                          <For each={(funcall visible-pinned-rows)} key={(lambda (c _i) (get c :conversationId))}>
+                            {(lambda (c _i) (funcall render-row c t))}
+                          </For>
+                        </div>
+                      </Show>
+                    </div>
+                  }
+                >
+                  <div class="hacos-im-pinned-grid">
+                    <For each={(if (funcall grid-expanded) (funcall pinned-list) (js-call (funcall pinned-list) :slice 0 15))} key={(lambda (c _i) (get c :conversationId))}>
+                      {(lambda (c _i)
+                        (let ((cid (lambda () (get (c) :conversationId)))
+                              (vis-u (lambda () (compute-visible-unread-count (c)))))
+                          <button
+                            type="button"
+                            title={(get (c) :title)}
+                            class={(if (= (funcall cid) (funcall active-id)) "hacos-im-pinned-tile active" "hacos-im-pinned-tile")}
+                            onClick={(lambda (_ev) (funcall select-conv (c)))}
+                          >
+                            <div class="relative">
+                              <ImAvatarElx name={(get (c) :title)} avatarUrl={(get (c) :avatarUrl)} entityKind={(get (c) :p2pTargetKind)} size={32} shape="rounded" />
+                              <Show when={(> (funcall vis-u) 0)}>
+                                <span class="hacos-im-tile-unread">{(format-unread-label (funcall vis-u))}</span>
+                              </Show>
+                            </div>
+                            <span class="truncate w-full text-center text-[10px] text-v2-text-text-muted">{(get (c) :title)}</span>
+                          </button>))}
+                    </For>
+                    <Show when={(> (js-length (funcall pinned-list)) 15)}>
+                      <button
+                        type="button"
+                        class="hacos-im-pinned-tile"
+                        onClick={(lambda (_ev) (funcall set-grid-expanded (not (funcall grid-expanded))))}
+                      >
+                        <span class="text-[11px] font-medium">{(if (funcall grid-expanded) "收起" (str "+" (- (js-length (funcall pinned-list)) 15)))}</span>
+                      </button>
+                    </Show>
+                  </div>
+                </Show>
+              </div>
+            </Show>
+
+            <div class="flex flex-col gap-0.5">
+              <For each={(funcall regular-list)} key={(lambda (c _i) (get c :conversationId))}>
+                {(lambda (c _i) (funcall render-row c false))}
+              </For>
+            </div>
+          </Show>
+        </div>
+
+        <Show when={(not (nullish? (funcall ctx-menu)))}>
+          <div
+            data-testid="im-conv-context-menu"
+            role="menu"
+            style={(js-object
+                     :left (str (Math/min 220 (Math/max 8 (or (and (funcall ctx-menu) (get (funcall ctx-menu) :x)) 16))) "px")
+                     :top (str (Math/max 16 (or (and (funcall ctx-menu) (get (funcall ctx-menu) :y)) 80)) "px"))}
+            class="hacos-im-context-menu"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              class="hacos-im-ctx-item"
+              onClick={(lambda (_ev)
+                         (let ((c (get (funcall ctx-menu) :conv)))
+                           (funcall set-ctx-menu nil)
+                           (when (and c (= (value-type (get props :onTogglePin)) "function"))
+                             (js-call props :onTogglePin (get c :conversationId)))))}
+            >{(if (and (funcall ctx-menu) (get (get (funcall ctx-menu) :conv) :pinned)) "取消置顶" "置顶会话")}</button>
+            <button
+              type="button"
+              role="menuitem"
+              class="hacos-im-ctx-item"
+              onClick={(lambda (_ev)
+                         (let ((c (get (funcall ctx-menu) :conv)))
+                           (funcall set-ctx-menu nil)
+                           (when (and c (= (value-type (get props :onToggleMute)) "function"))
+                             (js-call props :onToggleMute (get c :conversationId)))))}
+            >{(if (and (funcall ctx-menu) (get (get (funcall ctx-menu) :conv) :muted)) "取消免打扰" "消息免打扰")}</button>
+            <button
+              type="button"
+              role="menuitem"
+              class="hacos-im-ctx-item"
+              onClick={(lambda (_ev)
+                         (let ((c (get (funcall ctx-menu) :conv)))
+                           (funcall set-ctx-menu nil)
+                           (when (and c (= (value-type (get props :onMarkLocalRead)) "function"))
+                             (js-call props :onMarkLocalRead (get c :conversationId)))))}
+            >清空未读（仅本地）</button>
+            <button
+              type="button"
+              role="menuitem"
+              class="hacos-im-ctx-item accent"
+              onClick={(lambda (_ev)
+                         (let ((c (get (funcall ctx-menu) :conv)))
+                           (funcall set-ctx-menu nil)
+                           (when (and c (= (value-type (get props :onSyncRemoteRead)) "function"))
+                             (js-call props :onSyncRemoteRead (get c :conversationId)))))}
+            >同步已读到服务器</button>
+          </div>
+        </Show>
+      </aside>))
+
+  (export
+    partition-pinned-conversations
+    resolve-collapsed-pinned-visible
+    ImSidebarElx))

@@ -1,0 +1,298 @@
+(module hacos.app.im.connect_dialog
+  (import "elide/core" signal on-cleanup)
+  (import "elide/dom" Show)
+  (import "elide/overlay" Dialog)
+
+  (defun open-external-url (url)
+    (when (and url (> (js-length (str url)) 0))
+      (let ((win (if (nullish? globalThis/window) undefined globalThis/window)))
+        (if (and win (get win :__HACOS_BRIDGE__) (= (value-type (get (get win :__HACOS_BRIDGE__) :openExternal)) "function"))
+          (js-call (get win :__HACOS_BRIDGE__) :openExternal url)
+          (when (and win (= (value-type (get win :open)) "function"))
+            (js-call win :open url "_blank" "noopener,noreferrer"))))))
+
+  (defun LarkConnectDialogElx (props)
+    (let* ((mode-pair (signal (or (and (get props :account) (get (get props :account) :authMode)) "bot")))
+           (mode (aref mode-pair 0))
+           (set-mode (aref mode-pair 1))
+           (region-pair (signal (or (and (get props :account) (get (get props :account) :region)) "lark")))
+           (region (aref region-pair 0))
+           (set-region (aref region-pair 1))
+           (app-id-pair (signal (or (and (get props :config) (get (get props :config) :appId)) "")))
+           (app-id (aref app-id-pair 0))
+           (set-app-id (aref app-id-pair 1))
+           (secret-pair (signal ""))
+           (app-secret (aref secret-pair 0))
+           (set-app-secret (aref secret-pair 1))
+           (busy-pair (signal false))
+           (busy (aref busy-pair 0))
+           (set-busy (aref busy-pair 1))
+           (hint-pair (signal ""))
+           (status-hint (aref hint-pair 0))
+           (set-status-hint (aref hint-pair 1))
+           (err-pair (signal ""))
+           (error-msg (aref err-pair 0))
+           (set-error-msg (aref err-pair 1))
+           (pending-pair (signal nil))
+           (pending-auth (aref pending-pair 0))
+           (set-pending-auth (aref pending-pair 1))
+           (poll-timer nil)
+           (stop-poll (lambda ()
+                        (when (not (nil? poll-timer))
+                          (globalThis/clearInterval poll-timer)
+                          (setq poll-timer nil))))
+           (account (lambda () (or (get props :account) (js-object :connected false))))
+           (config (lambda () (or (get props :config) (js-object))))
+           (close-dialog (lambda ()
+                           (funcall stop-poll)
+                           (when (= (value-type (get props :onClose)) "function")
+                             (js-call props :onClose))))
+           (import-cli (lambda ()
+                         (funcall set-busy t)
+                         (funcall set-error-msg "")
+                         (funcall set-status-hint "")
+                         (if (= (value-type (get props :onImportCli)) "function")
+                           (js-call
+                             (js-call
+                               (Promise/resolve (js-call props :onImportCli))
+                               :then (lambda (cfg)
+                                       (when (and cfg (get cfg :appId))
+                                         (funcall set-app-id (get cfg :appId)))
+                                       (when (and cfg (get cfg :region))
+                                         (funcall set-region (get cfg :region)))
+                                       (funcall set-status-hint
+                                         (cond
+                                           ((and cfg (get cfg :configured)) "已导入 ~/.lark-cli 应用配置")
+                                           ((and cfg (get cfg :appId)) "已导入应用 ID，请补充 App Secret")
+                                           (t "未检测到 ~/.lark-cli 配置")))
+                                       (funcall set-busy false)))
+                             :catch (lambda (e)
+                                      (funcall set-error-msg (or (and e (get e :message)) (str e)))
+                                      (funcall set-busy false)))
+                           (progn
+                             (funcall set-error-msg "当前环境未接入本地守护进程")
+                             (funcall set-busy false)))))
+           (do-connect-bot (lambda ()
+                             (let ((id (js-call (str (or (funcall app-id) "")) :trim))
+                                   (sec (js-call (str (or (funcall app-secret) "")) :trim)))
+                               (if (= (js-length id) 0)
+                                 (funcall set-error-msg "请先填写 App ID")
+                                 (progn
+                                   (funcall set-busy t)
+                                   (funcall set-error-msg "")
+                                   (funcall set-status-hint "")
+                                   (if (= (value-type (get props :onConnectBot)) "function")
+                                     (js-call
+                                       (js-call
+                                         (Promise/resolve (js-call props :onConnectBot (js-object :appId id :appSecret sec :region (funcall region))))
+                                         :then (lambda (_res)
+                                                 (funcall set-busy false)
+                                                 (funcall close-dialog)))
+                                       :catch (lambda (e)
+                                                (funcall set-error-msg (or (and e (get e :message)) (str e)))
+                                                (funcall set-busy false)))
+                                     (progn
+                                       (funcall set-error-msg "未绑定连接服务")
+                                       (funcall set-busy false))))))))
+           (do-start-oauth (lambda ()
+                             (let ((id (js-call (str (or (funcall app-id) "")) :trim))
+                                   (sec (js-call (str (or (funcall app-secret) "")) :trim)))
+                               (if (= (js-length id) 0)
+                                 (funcall set-error-msg "请先填写 App ID")
+                                 (progn
+                                   (funcall set-mode "user")
+                                   (funcall set-busy t)
+                                   (funcall set-error-msg "")
+                                   (funcall set-status-hint "")
+                                   (if (= (value-type (get props :onStartOAuth)) "function")
+                                     (js-call
+                                       (js-call
+                                         (Promise/resolve (js-call props :onStartOAuth (js-object :appId id :appSecret sec :region (funcall region))))
+                                         :then (lambda (pending)
+                                                 (funcall set-busy false)
+                                                 (funcall set-pending-auth pending)
+                                                 (let ((uri (or (and pending (get pending :verificationUriComplete))
+                                                                (and pending (get pending :verificationUri))
+                                                                "")))
+                                                   (when (> (js-length uri) 0)
+                                                     (open-external-url uri)
+                                                     (funcall set-status-hint "已尝试打开浏览器授权页面，授权完成后将自动连接。")))
+                                                 (funcall stop-poll)
+                                                 (when (and pending (= (value-type (get props :onPollOAuth)) "function"))
+                                                   (let ((iv (* (Math/max 4 (or (get pending :interval) 5)) 1000))
+                                                         (fid (or (get pending :flowId) "")))
+                                                     (setq poll-timer
+                                                       (globalThis/setInterval
+                                                         (lambda ()
+                                                           (js-call
+                                                             (js-call
+                                                               (Promise/resolve (js-call props :onPollOAuth fid))
+                                                               :then (lambda (st)
+                                                                       (when (= st "connected")
+                                                                         (funcall stop-poll)
+                                                                         (funcall set-pending-auth nil)
+                                                                         (funcall close-dialog))))
+                                                             :catch (lambda (pe)
+                                                                      (funcall stop-poll)
+                                                                      (funcall set-error-msg (or (and pe (get pe :message)) (str pe))))))
+                                                         iv))))))
+                                       :catch (lambda (e)
+                                                (funcall set-error-msg (or (and e (get e :message)) (str e)))
+                                                (funcall set-busy false)))
+                                     (progn
+                                       (funcall set-error-msg "未绑定 OAuth 授权服务")
+                                       (funcall set-busy false))))))))
+           (do-sign-out (lambda ()
+                          (funcall set-busy t)
+                          (if (= (value-type (get props :onSignOut)) "function")
+                            (js-call
+                              (js-call
+                                (Promise/resolve (js-call props :onSignOut))
+                                :then (lambda ()
+                                        (funcall set-busy false)
+                                        (funcall close-dialog)))
+                              :catch (lambda (e)
+                                       (funcall set-error-msg (or (and e (get e :message)) (str e)))
+                                       (funcall set-busy false)))
+                            (funcall set-busy false)))))
+      (on-cleanup stop-poll)
+      <Dialog open={(get props :open)} onClose={close-dialog} class="hacos-modal-card hacos-lark-connect-modal">
+        <div data-testid="lark-connect-dialog" class="flex flex-col gap-3.5 text-[13px] text-v2-text-text-base">
+          <div class="hacos-modal-head">
+            <span class="text-[14px] font-semibold">连接飞书 / Lark</span>
+            <button type="button" class="hacos-btn hacos-btn-ghost hacos-btn-xs" onClick={(lambda (_ev) (funcall close-dialog))}>关闭</button>
+          </div>
+
+          <Show when={(get (funcall account) :connected)}>
+            <div class="flex items-center justify-between gap-2 rounded-xl border border-v2-state-border-success bg-v2-state-bg-success px-3 py-2">
+              <div class="min-w-0">
+                <div class="truncate font-medium">{(str "已连接：" (or (get (funcall account) :displayName) "飞书账号"))}</div>
+                <div class="text-[11px] text-v2-text-text-muted">
+                  {(str (if (= (get (funcall account) :authMode) "user") "个人账号" "机器人")
+                        " · "
+                        (if (= (get (funcall account) :region) "feishu") "飞书 (中国版)" "Lark (国际版)"))}
+                </div>
+              </div>
+              <button
+                type="button"
+                data-testid="lark-disconnect-btn"
+                disabled={(funcall busy)}
+                onClick={(lambda (_ev) (funcall do-sign-out))}
+                class="hacos-btn hacos-btn-ghost hacos-btn-xs text-v2-state-fg-danger"
+              >断开连接</button>
+            </div>
+          </Show>
+
+          <div class="flex items-center justify-between gap-2">
+            <div class="hacos-im-seg-group">
+              <button
+                type="button"
+                data-testid="lark-mode-bot"
+                onClick={(lambda (_ev) (funcall set-mode "bot") (funcall set-error-msg ""))}
+                class={(if (= (funcall mode) "bot") "hacos-im-seg-btn active" "hacos-im-seg-btn")}
+              >机器人</button>
+              <button
+                type="button"
+                data-testid="lark-mode-user"
+                onClick={(lambda (_ev) (funcall set-mode "user") (funcall set-error-msg ""))}
+                class={(if (= (funcall mode) "user") "hacos-im-seg-btn active" "hacos-im-seg-btn")}
+              >个人账号</button>
+            </div>
+            <button
+              type="button"
+              data-testid="lark-import-cli"
+              disabled={(funcall busy)}
+              onClick={(lambda (_ev) (funcall import-cli))}
+              class="hacos-btn hacos-btn-secondary hacos-btn-xs"
+            >从 lark-cli 导入</button>
+          </div>
+
+          <div class="flex items-center gap-2 text-[12px]">
+            <span class="shrink-0 text-v2-text-text-muted">服务区</span>
+            <button
+              type="button"
+              data-testid="lark-region-lark"
+              onClick={(lambda (_ev) (funcall set-region "lark"))}
+              class={(if (= (funcall region) "lark") "hacos-im-region-btn active" "hacos-im-region-btn")}
+            >Lark (国际版)</button>
+            <button
+              type="button"
+              data-testid="lark-region-feishu"
+              onClick={(lambda (_ev) (funcall set-region "feishu"))}
+              class={(if (= (funcall region) "feishu") "hacos-im-region-btn active" "hacos-im-region-btn")}
+            >飞书 (中国版)</button>
+          </div>
+
+          <div class="flex flex-col gap-2">
+            <input
+              type="text"
+              data-testid="lark-app-id-input"
+              placeholder="自建应用 App ID（如 cli_...）"
+              value={(funcall app-id)}
+              onInput={(lambda (ev) (funcall set-app-id (get (get ev :target) :value)))}
+              class="hacos-im-dialog-input"
+            />
+            <input
+              type="password"
+              data-testid="lark-app-secret-input"
+              placeholder={(if (get (funcall config) :hasAppSecret) "App Secret（已保存，留空沿用）" "自建应用 App Secret")}
+              value={(funcall app-secret)}
+              onInput={(lambda (ev) (funcall set-app-secret (get (get ev :target) :value)))}
+              class="hacos-im-dialog-input"
+            />
+          </div>
+
+          <p class="m-0 text-[12px] leading-relaxed text-v2-text-text-muted">
+            使用你自己的飞书自建应用凭证在本机直连飞书开放平台，不经过共享服务端，消息仅缓存在本机。
+          </p>
+
+          <Show when={(not (nullish? (funcall pending-auth)))}>
+            <div data-testid="lark-oauth-pending" class="flex flex-col gap-2 rounded-xl border border-v2-border-border-base bg-v2-background-bg-layer-02 p-3 text-[12px]">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-v2-text-text-muted">授权码</span>
+                <span class="font-mono text-[14px] font-semibold tracking-wider text-v2-text-text-accent">
+                  {(or (and (funcall pending-auth) (get (funcall pending-auth) :userCode)) "待确认")}
+                </span>
+              </div>
+              <button
+                type="button"
+                class="hacos-btn hacos-btn-secondary hacos-btn-sm"
+                onClick={(lambda (_ev)
+                           (let ((p (funcall pending-auth)))
+                             (open-external-url (or (and p (get p :verificationUriComplete)) (and p (get p :verificationUri)) ""))))}
+              >在浏览器中打开授权页面</button>
+            </div>
+          </Show>
+
+          <Show when={(> (js-length (funcall status-hint)) 0)}>
+            <div class="text-[12px] text-v2-state-fg-success">{(funcall status-hint)}</div>
+          </Show>
+
+          <Show when={(> (js-length (funcall error-msg)) 0)}>
+            <div class="text-[12px] text-v2-state-fg-danger">{(funcall error-msg)}</div>
+          </Show>
+
+          <div class="flex justify-end gap-2 pt-1">
+            <Show when={(= (funcall mode) "bot")}>
+              <button
+                type="button"
+                data-testid="lark-bot-connect-btn"
+                disabled={(funcall busy)}
+                onClick={(lambda (_ev) (funcall do-connect-bot))}
+                class="hacos-btn hacos-btn-primary hacos-btn-sm"
+              >{(if (funcall busy) "连接中..." "连接机器人")}</button>
+            </Show>
+            <Show when={(= (funcall mode) "user")}>
+              <button
+                type="button"
+                data-testid="lark-oauth-start-btn"
+                disabled={(funcall busy)}
+                onClick={(lambda (_ev) (funcall do-start-oauth))}
+                class="hacos-btn hacos-btn-primary hacos-btn-sm"
+              >{(if (funcall busy) "发起中..." "前往浏览器授权")}</button>
+            </Show>
+          </div>
+        </div>
+      </Dialog>))
+
+  (export LarkConnectDialogElx))

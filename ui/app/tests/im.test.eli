@@ -162,6 +162,57 @@
             (funcall assert-eq (get (aref local-ai-calls 0) :zeroOutbound) t "local AI request flagged zeroOutbound")
             (funcall assert-eq (js-length (get (aref local-ai-calls 0) :quotes)) 2 "multi-quote array forwarded to local AI")
             (funcall assert-eq outbound-im-sends 0 "CRITICAL: outbound IM send count MUST stay 0"))
+          (cleanup handle el))))
+
+      (funcall test-fn "ui/app ImChatScreenElx supports pinned collapse unread leak-out, emoji insert, send shortcut, stealth read and Lark connect dialog" (lambda ()
+        (let* ((el (make-container))
+               (sent (js-array))
+               (convs (js-array
+                        (js-object :channel "lark" :conversationId "c_pin" :title "置顶研发群" :unreadCount 4 :muted false :pinned t :lastPreview "置顶未读")
+                        (js-object :channel "lark" :conversationId "c_norm" :title "普通讨论群" :unreadCount 2 :muted false :pinned false :lastPreview "普通消息")))
+               (msgs (js-object
+                       :c_pin (js-array (js-object :id "mp1" :channel "lark" :kind "text" :author "架构师" :text "请查收更新" :timeLabel "10:00" :threadReplyCount 1))
+                       :c_norm (js-array (js-object :id "mn1" :channel "lark" :kind "text" :author "测试" :text "收到" :timeLabel "10:05"))))
+               (handle (mount
+                         (lambda ()
+                           (ImChatScreenElx
+                             (js-object
+                               :initialConversations convs
+                               :initialMessagesByConversation msgs
+                               :onSendMessage (lambda (req) (js-call sent :push req) (js-object :messageId "srv_1")))))
+                         el)))
+          ;; Pinned section collapse leaks unread count badge
+          (funcall assert-true (not (nullish? (js-call el :querySelector "[data-testid=\"im-pinned-section\"]"))) "pinned section renders")
+          (js-call (js-call el :querySelector "[data-testid=\"im-pinned-collapse-btn\"]") :click)
+          (let ((collapsed-badge (js-call el :querySelector "[data-testid=\"im-pinned-collapsed-unread\"]")))
+            (funcall assert-true (not (nullish? collapsed-badge)) "collapsed pinned section leaks unread badge")
+            (funcall assert-eq (js-call (get collapsed-badge :textContent) :trim) "4" "leaked unread count equals 4"))
+          ;; Toggle pinned layout grid/list
+          (js-call (js-call el :querySelector "[data-testid=\"im-pinned-layout-toggle\"]") :click)
+          ;; Stealth read toggle prevents auto-clearing unread on select
+          (js-call (js-call el :querySelector "[data-testid=\"im-stealth-read-toggle\"]") :click)
+          (js-call (js-call el :querySelector "[data-testid=\"im-conv-select-c_norm\"]") :click)
+          (let ((norm-unread (js-call el :querySelector "[data-testid=\"im-unread-c_norm\"]")))
+            (funcall assert-true (not (nullish? norm-unread)) "stealth read preserves unread on conversation switch"))
+          ;; Composer emoji picker inserts [CODE] and send shortcut toggles
+          (let ((shortcut-btn (js-call el :querySelector "[data-testid=\"im-send-shortcut-toggle\"]"))
+                (inp (js-call el :querySelector "[data-testid=\"im-composer-input\"]")))
+            (funcall assert-true (js-call (get shortcut-btn :textContent) :includes "Enter") "send shortcut button renders")
+            (let ((before (get shortcut-btn :textContent)))
+              (js-call shortcut-btn :click)
+              (funcall assert-true (not (= (get shortcut-btn :textContent) before)) "send shortcut toggles cleanly"))
+            (js-call (js-call el :querySelector "[data-testid=\"im-composer-emoji-btn\"]") :click)
+            (let ((pick (js-call el :querySelector "[data-testid=\"im-reaction-pick-THUMBSUP\"]")))
+              (funcall assert-true (not (nullish? pick)) "composer emoji picker opens")
+              (js-call pick :click)
+              (funcall assert-true (js-call (get inp :value) :includes "[THUMBSUP]") "picking emoji inserts [THUMBSUP]")))
+          ;; Connect Lark dialog opens and switches mode/region
+          (js-call (js-call el :querySelector "[data-testid=\"im-connect-lark\"]") :click)
+          (let ((dlg (js-call globalThis/document :querySelector "[data-testid=\"lark-connect-dialog\"]")))
+            (funcall assert-true (not (nullish? dlg)) "Lark connect dialog opens")
+            (js-call (js-call globalThis/document :querySelector "[data-testid=\"lark-mode-user\"]") :click)
+            (funcall assert-true (not (nullish? (js-call globalThis/document :querySelector "[data-testid=\"lark-oauth-start-btn\"]"))) "user mode displays OAuth button")
+            (js-call (js-call globalThis/document :querySelector "[data-testid=\"lark-region-feishu\"]") :click))
           (cleanup handle el))))))
 
   (export runTests))

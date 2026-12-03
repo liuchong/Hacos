@@ -1,0 +1,37 @@
+(module hacos.app.im.emoji_picker
+  (import "elide/core" signal)
+  (import "elide/dom" Show)
+  (import "./icons.elx" ImSmileIcon)
+  (import "./reactions.elx" ImReactionPickerElx)
+
+  (defun ImComposerEmojiPickerElx (props)
+    (let* ((open-pair (signal false))
+           (open (aref open-pair 0))
+           (set-open (aref open-pair 1)))
+      <div class="relative inline-flex items-center">
+        <button
+          type="button"
+          data-testid={(or (get props :testId) "im-composer-emoji-btn")}
+          title="插入飞书表情"
+          aria-label="插入飞书表情"
+          class={(if (funcall open) "hacos-im-tool-icon-btn active" "hacos-im-tool-icon-btn")}
+          onClick={(lambda (_ev) (funcall set-open (not (funcall open))))}
+        >
+          <ImSmileIcon size={15} />
+        </button>
+        <Show when={(funcall open)}>
+          <div class="hacos-im-composer-emoji-anchor">
+            <ImReactionPickerElx
+              open={t}
+              testId="im-composer-emoji-popover"
+              onSelect={(lambda (code _tone)
+                          (when (= (value-type (get props :onInsertEmoji)) "function")
+                            (js-call props :onInsertEmoji (str "[" code "]")))
+                          (funcall set-open false))}
+              onClose={(lambda () (funcall set-open false))}
+            />
+          </div>
+        </Show>
+      </div>))
+
+  (export ImComposerEmojiPickerElx))

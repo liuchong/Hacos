@@ -7,35 +7,41 @@
     (let* ((reply-pair (signal ""))
            (reply-text (aref reply-pair 0))
            (set-reply-text (aref reply-pair 1))
+           (also-pair (signal false))
+           (also-send-to-chat (aref also-pair 0))
+           (set-also-send-to-chat (aref also-pair 1))
            (root (lambda () (get props :rootMessage)))
            (replies (lambda () (or (get props :replies) (js-array))))
            (unread-count (lambda () (or (get props :threadUnreadCount) 0)))
+           (conv-title (lambda () (or (get props :conversationTitle) "")))
            (submit-reply
              (lambda ()
                (let ((clean (js-call (str (or (funcall reply-text) "")) :trim))
                      (root-msg (funcall root)))
                  (when (and (> (js-length clean) 0) root-msg (= (value-type (get props :onSendThreadReply)) "function"))
-                   (js-call props :onSendThreadReply (get root-msg :id) clean)
+                   (js-call props :onSendThreadReply (get root-msg :id) clean (js-object :alsoSendToChat (funcall also-send-to-chat)))
                    (funcall set-reply-text ""))))))
       <aside data-testid="im-thread-pane" class="hacos-im-thread-pane">
-        <div class="flex items-center justify-between gap-2 border-b border-v2-border-border-muted pb-2">
-          <div class="flex items-center gap-1.5">
-            <span class="text-xs font-semibold">话题详情</span>
-            <span class="hacos-badge">{(str (js-length (funcall replies)) " 条回复")}</span>
+        <div class="flex items-center justify-between gap-2 border-b border-v2-border-border-muted pb-2.5">
+          <div class="min-w-0 flex items-center gap-1.5">
+            <span class="truncate text-[13px] font-semibold">
+              {(if (> (js-length (funcall conv-title)) 0) (str "话题 · " (funcall conv-title)) "话题详情")}
+            </span>
+            <span class="hacos-badge shrink-0">{(str (js-length (funcall replies)) " 条回复")}</span>
             <Show when={(> (funcall unread-count) 0)}>
-              <span data-testid="im-thread-unread-badge" class="hacos-badge hacos-badge-accent">
-                {(str (funcall unread-count) " 未读")}
+              <span data-testid="im-thread-unread-badge" class="hacos-im-unread-pill">
+                {(funcall unread-count)}
               </span>
             </Show>
           </div>
-          <div class="flex items-center gap-1">
+          <div class="flex shrink-0 items-center gap-1">
             <Show when={(and (> (funcall unread-count) 0) (= (value-type (get props :onMarkThreadRead)) "function"))}>
               <button
                 type="button"
                 data-testid="im-thread-mark-read"
                 class="hacos-btn hacos-btn-ghost hacos-btn-xs"
                 onClick={(lambda (_ev) (when (funcall root) (js-call props :onMarkThreadRead (get (funcall root) :id))))}
-              >清零话题未读</button>
+              >已读</button>
             </Show>
             <Show when={(= (value-type (get props :onClose)) "function")}>
               <button
@@ -43,7 +49,7 @@
                 data-testid="im-thread-close"
                 class="hacos-btn hacos-btn-ghost hacos-btn-xs"
                 onClick={(lambda (_ev) (js-call props :onClose))}
-              >关闭</button>
+              >×</button>
             </Show>
           </div>
         </div>
@@ -73,21 +79,36 @@
           </div>
         </Show>
 
-        <div class="flex gap-1.5 border-t border-v2-border-border-muted pt-2">
-          <input
-            type="text"
-            data-testid="im-thread-reply-input"
-            placeholder="在话题内回复（应用 8 行紧凑折叠）..."
-            class="hacos-input flex-1"
-            value={(funcall reply-text)}
-            onInput={(lambda (ev) (funcall set-reply-text (get (get ev :target) :value)))}
-          />
-          <button
-            type="button"
-            data-testid="im-thread-reply-submit"
-            class="hacos-btn hacos-btn-primary hacos-btn-xs"
-            onClick={(lambda (_ev) (funcall submit-reply))}
-          >回复</button>
+        <div class="flex flex-col gap-1.5 border-t border-v2-border-border-muted pt-2">
+          <div class="flex items-center gap-1.5">
+            <input
+              type="text"
+              data-testid="im-thread-reply-input"
+              placeholder="在话题内回复..."
+              class="hacos-im-dialog-input flex-1"
+              value={(funcall reply-text)}
+              onInput={(lambda (ev) (funcall set-reply-text (get (get ev :target) :value)))}
+              onKeyDown={(lambda (ev)
+                            (when (and (= (get ev :key) "Enter") (not (get ev :shiftKey)) (not (get ev :isComposing)))
+                              (js-call ev :preventDefault)
+                              (funcall submit-reply)))}
+            />
+            <button
+              type="button"
+              data-testid="im-thread-reply-submit"
+              class="hacos-im-send-btn"
+              onClick={(lambda (_ev) (funcall submit-reply))}
+            >回复</button>
+          </div>
+          <label class="inline-flex items-center gap-1.5 text-[11px] text-v2-text-text-muted whitespace-nowrap cursor-pointer select-none">
+            <input
+              type="checkbox"
+              data-testid="im-thread-also-send-chat"
+              checked={(funcall also-send-to-chat)}
+              onChange={(lambda (ev) (funcall set-also-send-to-chat (get (get ev :target) :checked)))}
+            />
+            <span class="whitespace-nowrap">同时发送到群</span>
+          </label>
         </div>
       </aside>))
 
