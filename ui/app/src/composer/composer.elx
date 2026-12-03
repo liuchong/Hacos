@@ -122,6 +122,7 @@
                   <span>{(get (funcall att) :name)}</span>
                   <button
                     type="button"
+                    class="ml-1 opacity-70 hover:opacity-100"
                     onClick={(lambda (_ev)
                                 (funcall set-attachments (js-call (funcall attachments) :filter (lambda (_x i) (not (= i (funcall idx)))))))}
                   >×</button>
@@ -135,7 +136,7 @@
           rows={3}
           value={(funcall text)}
           placeholder="输入消息，@ 引用工作区文件，/ 触发快捷命令..."
-          class="hacos-textarea w-full"
+          class="hacos-composer-textarea w-full"
           onInput={(lambda (ev) (funcall set-text (get (get ev :target) :value)))}
           onKeyDown={(lambda (ev)
                         (when (and (= (get ev :key) "Enter") (or (get ev :metaKey) (get ev :ctrlKey)))
@@ -143,13 +144,25 @@
                           (funcall do-submit)))}
         />
 
+        <div class="hacos-composer-quick-models" data-testid="composer-model-pills">
+          <For each={MODEL_OPTIONS}>
+            {(lambda (mod _i)
+              <button
+                type="button"
+                data-model-pill={(funcall mod)}
+                class={(if (= (funcall model-val) (funcall mod)) "hacos-model-chip active" "hacos-model-chip")}
+                onClick={(lambda (_ev) (when store (js-call store :setModel (funcall mod))))}
+              >{(funcall mod)}</button>)}
+          </For>
+        </div>
+
         <div class="hacos-composer-controls">
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="flex flex-wrap items-center gap-1.5">
             <select
               aria-label="Role"
               data-testid="composer-role"
               value={(funcall role-val)}
-              class="hacos-select-native"
+              class="hacos-select-native hacos-select-pill"
               onChange={(lambda (ev) (when store (js-call store :setRole (get (get ev :target) :value))))}
             >
               <For each={ROLE_OPTIONS}>
@@ -161,7 +174,7 @@
               aria-label="Mode"
               data-testid="composer-mode"
               value={(funcall mode-val)}
-              class="hacos-select-native"
+              class="hacos-select-native hacos-select-pill"
               onChange={(lambda (ev) (when store (js-call store :setMode (get (get ev :target) :value))))}
             >
               <For each={MODE_OPTIONS}>
@@ -173,7 +186,7 @@
               aria-label="Skill"
               data-testid="composer-skill"
               value={(funcall skill-val)}
-              class="hacos-select-native"
+              class="hacos-select-native hacos-select-pill"
               onChange={(lambda (ev) (when store (js-call store :setSkill (get (get ev :target) :value))))}
             >
               <For each={SKILL_OPTIONS}>
@@ -185,7 +198,7 @@
               aria-label="Model"
               data-testid="composer-model"
               value={(funcall model-val)}
-              class="hacos-select-native"
+              class="hacos-select-native hacos-select-pill"
               onChange={(lambda (ev) (when store (js-call store :setModel (get (get ev :target) :value))))}
             >
               <For each={MODEL_OPTIONS}>
@@ -208,16 +221,19 @@
             />
           </div>
 
-          <button
-            type="button"
-            data-action="composer-submit"
-            disabled={(= (js-length (js-call (funcall text) :trim)) 0)}
-            class="hacos-btn hacos-btn-primary hacos-btn-sm"
-            onClick={(lambda (_ev) (funcall do-submit))}
-          >
-            <Icon name="send" size={14} />
-            <span>发送</span>
-          </button>
+          <div class="flex items-center gap-2">
+            <span class="text-[11px] text-v2-text-text-faint">⌘/Ctrl+Enter</span>
+            <button
+              type="button"
+              data-action="composer-submit"
+              disabled={(= (js-length (js-call (funcall text) :trim)) 0)}
+              class="hacos-btn hacos-btn-primary hacos-btn-sm hacos-send-pill-btn"
+              onClick={(lambda (_ev) (funcall do-submit))}
+            >
+              <Icon name="send" size={13} />
+              <span>发送</span>
+            </button>
+          </div>
         </div>
       </div>))
 

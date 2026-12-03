@@ -3,13 +3,14 @@
   (import "elide/dom" For Show)
   (import "../tips/tips-banner.elx" TipsBanner)
   (import "../../../kit/src/icons.elx" Icon ProjectAvatar)
+  (import "../im/icons.elx" ImLarkLogoIcon)
 
   (defconst QUICK_TEMPLATES
     (js-array
-      (js-object :id "tpl-weekly" :title "工作周报整理" :desc "总结本周进展、关键成果与下周计划" :role "writer" :mode "build" :prompt "请结合当前工作区记录整理本周工作周报")
-      (js-object :id "tpl-office" :title "文档/表格摘要与行动项" :desc "解析 .docx / .xlsx / .pptx / .pdf 提取关键结论" :role "analyst" :mode "plan" :prompt "请解析工作区文档并输出结构化摘要与行动项")
-      (js-object :id "tpl-review" :title "代码评审与风险排查" :desc "检查 Rust/Eliscript 变更中的安全与回归隐患" :role "reviewer" :mode "plan" :prompt "请审查当前变更并给出风险列表")
-      (js-object :id "tpl-lark" :title "飞书协同与消息追踪" :desc "查看重要群聊并本地归纳待办事项" :role "analyst" :mode "ask" :prompt "打开飞书协同视图整理今日待办")))
+      (js-object :id "tpl-weekly" :icon "doc" :title "工作周报整理" :desc "总结本周进展、关键成果与下周计划" :role "writer" :mode "build" :prompt "请结合当前工作区记录整理本周工作周报")
+      (js-object :id "tpl-office" :icon "book" :title "文档/表格摘要与行动项" :desc "解析 .docx / .xlsx / .pptx / .pdf 提取关键结论" :role "analyst" :mode "plan" :prompt "请解析工作区文档并输出结构化摘要与行动项")
+      (js-object :id "tpl-review" :icon "code" :title "代码评审与风险排查" :desc "检查 Rust/Eliscript 变更中的安全与回归隐患" :role "reviewer" :mode "plan" :prompt "请审查当前变更并给出风险列表")
+      (js-object :id "tpl-lark" :icon "lark" :title "飞书协同与消息追踪" :desc "查看重要群聊并本地归纳待办事项" :role "analyst" :mode "ask" :route "/im" :prompt "打开飞书协同视图整理今日待办")))
 
   (defun HomeView (props)
     (let* ((store (get props :store))
@@ -27,27 +28,48 @@
         <TipsBanner store={store} />
 
         <div class="hacos-home-hero">
-          <h1 class="text-lg font-semibold">欢迎使用 Hacos</h1>
-          <p class="text-xs opacity-75">纯 Rust 引擎 + 纯 Eliscript 工作台，支持开发仓库与非 Git 办公文件夹。</p>
-          <div class="flex items-center gap-2 mt-3">
+          <div class="flex items-start justify-between gap-4">
+            <div>
+              <h1 class="text-[20px] font-semibold tracking-tight text-v2-text-text-base m-0">欢迎使用 Hacos</h1>
+              <p class="text-[12.5px] text-v2-text-text-muted mt-1 mb-0">
+                纯 Rust 引擎 + 纯 Eliscript 桌面工作台，统一承载本地代码仓库、非 Git 办公文件夹与飞书 / Lark 协同。
+              </p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                data-action="home-open-im"
+                class="hacos-btn hacos-btn-secondary hacos-btn-sm"
+                onClick={(lambda (_ev) (when store (js-call (get store :router) :navigate "/im")))}
+              >
+                <ImLarkLogoIcon size={13} />
+                <span>打开飞书 IM</span>
+              </button>
+              <button
+                type="button"
+                data-action="home-new-session"
+                class="hacos-btn hacos-btn-primary hacos-btn-sm"
+                onClick={(lambda (_ev) (when store (js-call (get store :router) :navigate "/new")))}
+              >+ 新建会话</button>
+            </div>
+          </div>
+
+          <div class="hacos-home-search-bar mt-3.5">
+            <Icon name="search" size={14} class="text-v2-text-text-faint shrink-0" />
             <input
               type="text"
-              placeholder="搜索历史会话..."
+              placeholder="搜索历史会话、模型或任务..."
               value={(funcall query)}
               onInput={(lambda (ev) (funcall set-query (get (get ev :target) :value)))}
-              class="hacos-input flex-1"
+              class="hacos-home-search-input"
             />
-            <button
-              type="button"
-              data-action="home-new-session"
-              class="hacos-btn hacos-btn-primary hacos-btn-sm"
-              onClick={(lambda (_ev) (when store (js-call (get store :router) :navigate "/new")))}
-            >+ 新建会话</button>
           </div>
         </div>
 
-        <section class="mt-4">
-          <h2 class="text-xs font-semibold uppercase tracking-wide opacity-70 mb-2">快捷工作模板</h2>
+        <section class="mt-5">
+          <div class="flex items-center justify-between mb-2.5">
+            <h2 class="text-[11.5px] font-semibold uppercase tracking-wider text-v2-text-text-muted m-0">快捷工作模板</h2>
+          </div>
           <div class="hacos-template-grid">
             <For each={QUICK_TEMPLATES}>
               {(lambda (tpl _i)
@@ -57,18 +79,36 @@
                   class="hacos-template-card"
                   onClick={(lambda (_ev)
                               (when store
-                                (js-call store :createSession (js-object :title (get (funcall tpl) :title) :role (get (funcall tpl) :role) :mode (get (funcall tpl) :mode)))
-                                (js-call store :sendPrompt (js-object :text (get (funcall tpl) :prompt)))))}
+                                (if (get (funcall tpl) :route)
+                                  (js-call (get store :router) :navigate (get (funcall tpl) :route))
+                                  (progn
+                                    (js-call store :createSession (js-object :title (get (funcall tpl) :title) :role (get (funcall tpl) :role) :mode (get (funcall tpl) :mode)))
+                                    (js-call store :sendPrompt (js-object :text (get (funcall tpl) :prompt)))))))}
                 >
-                  <div class="font-medium text-xs">{(get (funcall tpl) :title)}</div>
-                  <div class="text-xs opacity-70 mt-1">{(get (funcall tpl) :desc)}</div>
+                  <div class="flex items-center gap-2.5 w-full">
+                    <span class="hacos-template-icon">
+                      <Show
+                        when={(= (get (funcall tpl) :icon) "lark")}
+                        fallback={<Icon name={(or (get (funcall tpl) :icon) "sparkle")} size={15} />}
+                      >
+                        <ImLarkLogoIcon size={15} />
+                      </Show>
+                    </span>
+                    <div class="min-w-0 flex-1">
+                      <div class="font-semibold text-[13px] text-v2-text-text-base truncate">{(get (funcall tpl) :title)}</div>
+                      <div class="text-[12px] text-v2-text-text-muted mt-0.5 leading-snug">{(get (funcall tpl) :desc)}</div>
+                    </div>
+                  </div>
                 </button>)}
             </For>
           </div>
         </section>
 
-        <section class="mt-5">
-          <h2 class="text-xs font-semibold uppercase tracking-wide opacity-70 mb-2">最近会话</h2>
+        <section class="mt-6">
+          <div class="flex items-center justify-between mb-2.5">
+            <h2 class="text-[11.5px] font-semibold uppercase tracking-wider text-v2-text-text-muted m-0">最近会话</h2>
+            <span class="text-[11px] text-v2-text-text-faint">{(str (js-length (funcall sessions)) " 个会话")}</span>
+          </div>
           <div class="flex flex-col gap-2">
             <For each={sessions}>
               {(lambda (ses _i)
@@ -81,14 +121,21 @@
                                 (js-call store :setActiveSessionId (get (funcall ses) :id))
                                 (js-call (get store :router) :navigate (str "/sessions/" (get (funcall ses) :id)))))}
                 >
-                  <div class="flex items-center gap-2">
-                    <ProjectAvatar name={(or (get (funcall ses) :title) "H")} size={24} />
-                    <div class="text-left">
-                      <div class="text-xs font-medium">{(get (funcall ses) :title)}</div>
-                      <div class="text-xs opacity-65">{(str (get (funcall ses) :role) " · " (get (funcall ses) :mode) " · " (get (funcall ses) :model))}</div>
+                  <div class="flex items-center gap-3 min-w-0">
+                    <ProjectAvatar name={(or (get (funcall ses) :title) "H")} size={28} />
+                    <div class="text-left min-w-0">
+                      <div class="text-[13px] font-medium text-v2-text-text-base truncate">{(get (funcall ses) :title)}</div>
+                      <div class="flex items-center gap-1.5 mt-0.5">
+                        <span class="hacos-mini-tag">{(or (get (funcall ses) :role) "engineer")}</span>
+                        <span class="hacos-mini-tag">{(or (get (funcall ses) :mode) "build")}</span>
+                        <span class="text-[11px] text-v2-text-text-faint font-mono">{(or (get (funcall ses) :model) "claude-sonnet")}</span>
+                      </div>
                     </div>
                   </div>
-                  <span class="text-xs opacity-60">{(or (get (funcall ses) :updatedAt) "")}</span>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span class="text-[11.5px] text-v2-text-text-faint">{(or (get (funcall ses) :updatedAt) "")}</span>
+                    <Icon name="chevron-right" size={14} class="text-v2-text-text-faint" />
+                  </div>
                 </button>)}
             </For>
           </div>

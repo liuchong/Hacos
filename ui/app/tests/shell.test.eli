@@ -41,7 +41,15 @@
             (let ((pair-nav (js-call el :querySelector "[data-nav=\"/pair\"]")))
               (funcall assert-true (not (nullish? pair-nav)) "/pair nav pill present in Web mode")
               (js-call pair-nav :click)
-              (funcall assert-true (not (nullish? (js-call el :querySelector "[data-component=\"pair-view\"]"))) "PairView mounted from nav pill")))
+              (funcall assert-true (not (nullish? (js-call el :querySelector "[data-component=\"pair-view\"]"))) "PairView mounted from nav pill"))
+            ;; Verify /im hides workbench left sidebar (no double sidebar) and applies flush center pane
+            (js-call store :setLeftOpen t)
+            (js-call (js-call el :querySelector "[data-nav=\"/im\"]") :click)
+            (funcall assert-true (nullish? (js-call el :querySelector "[data-pane=\"left\"]")) "/im hides AI session left pane to avoid double sidebar")
+            (let ((center (js-call el :querySelector "[data-pane=\"center\"]")))
+              (funcall assert-true (js-call (get center :classList) :contains "hacos-center-pane-flush") "/im uses flush center pane"))
+            (js-call (js-call el :querySelector "[data-nav=\"/\"]") :click)
+            (funcall assert-true (not (nullish? (js-call el :querySelector "[data-pane=\"left\"]"))) "returning to / restores AI session left pane"))
           (cleanup handle el))
         (let* ((el-desk (make-container))
                (desk-store (create-workspace-store (js-object

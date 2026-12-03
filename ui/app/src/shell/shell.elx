@@ -1,8 +1,10 @@
 (module hacos.app.shell
+  (import "elide/core" signal)
   (import "elide/dom" Show For)
   (import "elide/virtual" VirtualList)
   (import "../../../kit/src/icons.elx" Icon ProjectAvatar)
   (import "../../../reader/src/reader-view.elx" LocalReaderView)
+  (import "../im/icons.elx" ImLarkLogoIcon)
 
   (defun CollapsedSidebarToggleSpace (props)
     <div
@@ -13,6 +15,7 @@
         type="button"
         data-action="toggle-left-sidebar"
         aria-label="切换侧边栏"
+        title="切换左侧栏"
         class="hacos-icon-btn"
         onClick={(lambda (ev)
                     (when (= (value-type (get props :onToggle)) "function")
@@ -35,19 +38,38 @@
            (workspaces (lambda () (funcall (get store :workspaces))))
            (active-ws (lambda ()
                         (let ((id (funcall (get store :activeWorkspaceId))))
-                          (js-call (funcall workspaces) :find (lambda (w) (= (get w :id) id)))))))
+                          (js-call (funcall workspaces) :find (lambda (w) (= (get w :id) id))))))
+           (is-im-route (lambda () (js-call (funcall pathname) :startsWith "/im")))
+           (is-flush-route (lambda ()
+                             (or (js-call (funcall pathname) :startsWith "/im")
+                                 (js-call (funcall pathname) :startsWith "/rooms"))))
+           (q-pair (signal ""))
+           (sidebar-query (aref q-pair 0))
+           (set-sidebar-query (aref q-pair 1))
+           (filtered-sessions (lambda ()
+                                (let* ((all (or (funcall sessions) (js-array)))
+                                       (q (js-call (js-call (funcall sidebar-query) :trim) :toLowerCase)))
+                                  (if (= (js-length q) 0)
+                                    all
+                                    (js-call all :filter (lambda (s)
+                                      (or (>= (js-call (js-call (str (or (get s :title) "")) :toLowerCase) :indexOf q) 0)
+                                          (>= (js-call (js-call (str (or (get s :model) "")) :toLowerCase) :indexOf q) 0)
+                                          (>= (js-call (js-call (str (or (get s :role) "")) :toLowerCase) :indexOf q) 0)))))))))
       <div
         data-component="workspace-shell"
         data-left-open={(if (funcall left-open) "true" "false")}
         data-right-open={(if (funcall right-open) "true" "false")}
+        data-route-im={(if (funcall is-im-route) "true" "false")}
         class="hacos-shell"
       >
         <header data-slot="titlebar" class="hacos-titlebar h-11">
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 min-w-0">
             <CollapsedSidebarToggleSpace onToggle={(lambda (_ev) (js-call store :setLeftOpen (not (funcall left-open))))} />
-            <ProjectAvatar name={(or (and (funcall active-ws) (get (funcall active-ws) :name)) "Hacos")} accent={(get (funcall palette) :accent)} size={22} />
-            <span class="text-xs font-semibold">Hacos</span>
-            <span class="hacos-badge hacos-badge-accent">{(get (funcall palette) :label)}</span>
+            <div class="hacos-brand-chip">
+              <ProjectAvatar name={(or (and (funcall active-ws) (get (funcall active-ws) :name)) "Hacos")} accent={(get (funcall palette) :accent)} size={20} />
+              <span class="text-[13px] font-semibold tracking-tight text-v2-text-text-base">Hacos</span>
+              <span class="hacos-badge hacos-badge-accent">{(get (funcall palette) :label)}</span>
+            </div>
           </div>
 
           <nav class="hacos-titlebar-nav" aria-label="主导航">
@@ -55,7 +77,10 @@
             <button type="button" data-nav="/sessions" class={(if (js-call (funcall pathname) :startsWith "/sessions") "hacos-nav-pill active" "hacos-nav-pill")} onClick={(lambda (_ev) (js-call router :navigate (str "/sessions/" (funcall (get store :activeSessionId)))))}>会话</button>
             <button type="button" data-nav="/reader" class={(if (= (funcall pathname) "/reader") "hacos-nav-pill active" "hacos-nav-pill")} onClick={(lambda (_ev) (js-call router :navigate "/reader"))}>阅读器</button>
             <button type="button" data-nav="/browser" class={(if (= (funcall pathname) "/browser") "hacos-nav-pill active" "hacos-nav-pill")} onClick={(lambda (_ev) (js-call router :navigate "/browser"))}>浏览器</button>
-            <button type="button" data-nav="/im" class={(if (js-call (funcall pathname) :startsWith "/im") "hacos-nav-pill active" "hacos-nav-pill")} onClick={(lambda (_ev) (js-call router :navigate "/im"))}>飞书 IM</button>
+            <button type="button" data-nav="/im" class={(if (funcall is-im-route) "hacos-nav-pill hacos-nav-pill-lark active" "hacos-nav-pill hacos-nav-pill-lark")} onClick={(lambda (_ev) (js-call router :navigate "/im"))}>
+              <ImLarkLogoIcon size={13} />
+              <span>飞书 IM</span>
+            </button>
             <button type="button" data-nav="/rooms" class={(if (js-call (funcall pathname) :startsWith "/rooms") "hacos-nav-pill active" "hacos-nav-pill")} onClick={(lambda (_ev) (js-call router :navigate "/rooms"))}>Rooms</button>
             <button type="button" data-nav="/mesh" class={(if (js-call (funcall pathname) :startsWith "/mesh") "hacos-nav-pill active" "hacos-nav-pill")} onClick={(lambda (_ev) (js-call router :navigate "/mesh"))}>Mesh</button>
             <Show when={(not (and store (get store :isDesktopIpc)))}>
@@ -64,17 +89,19 @@
             <button type="button" data-nav="/settings" class={(if (js-call (funcall pathname) :startsWith "/settings") "hacos-nav-pill active" "hacos-nav-pill")} onClick={(lambda (_ev) (js-call router :navigate "/settings"))}>设置</button>
           </nav>
 
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               data-action="open-l05-telemetry"
-              class="hacos-btn hacos-btn-ghost hacos-btn-xs font-mono"
+              class="hacos-titlebar-chip font-mono"
+              title="查看 L0–L5 上下文分层占用"
               onClick={(lambda (_ev) (js-call store :setL05Open t))}
             >{(str "L0–L5 " (or (get (funcall telemetry) :totalTokens) 0) "t")}</button>
             <button
               type="button"
               data-action="toggle-theme"
               aria-label="切换明暗主题"
+              title={(if (= (funcall scheme) "dark") "切换为浅色主题" "切换为深色主题")}
               class="hacos-icon-btn"
               onClick={(lambda (_ev) (js-call store :updateSetting "appearance.theme" (if (= (funcall scheme) "dark") "light" "dark")))}
             >
@@ -84,53 +111,136 @@
               type="button"
               data-action="toggle-collab-drawer"
               aria-label="打开协作网络"
-              class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+              class={(if (funcall (get store :collabOpen)) "hacos-titlebar-chip active" "hacos-titlebar-chip")}
               onClick={(lambda (_ev) (js-call store :setCollabOpen (not (funcall (get store :collabOpen)))))}
             >协作网络</button>
             <button
               type="button"
               data-action="toggle-right-panel"
               aria-label="切换右侧检查器"
-              class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+              class={(if (funcall right-open) "hacos-titlebar-chip active" "hacos-titlebar-chip")}
               onClick={(lambda (_ev) (js-call store :setRightOpen (not (funcall right-open))))}
             >检查器</button>
           </div>
         </header>
 
         <div class="hacos-workspace-panes">
-          <Show when={(funcall left-open)}>
+          <Show when={(and (funcall left-open) (not (funcall is-im-route)))}>
             <aside data-pane="left" class="hacos-left-pane">
-              <div class="flex items-center justify-between px-2 py-1.5">
-                <span class="text-xs font-semibold opacity-75">会话列表</span>
+              <div class="hacos-sidebar-ws-head">
+                <button
+                  type="button"
+                  data-action="sidebar-open-workspaces"
+                  class="hacos-sidebar-ws-btn"
+                  title="切换或管理工作区"
+                  onClick={(lambda (_ev) (js-call router :navigate "/workspaces"))}
+                >
+                  <ProjectAvatar name={(or (and (funcall active-ws) (get (funcall active-ws) :name)) "Hacos")} accent={(get (funcall palette) :accent)} size={24} />
+                  <div class="min-w-0 flex-1 text-left">
+                    <div class="truncate text-[12.5px] font-semibold text-v2-text-text-base">
+                      {(or (and (funcall active-ws) (get (funcall active-ws) :name)) "当前工作区")}
+                    </div>
+                    <div class="truncate text-[10.5px] text-v2-text-text-faint">
+                      {(if (and (funcall active-ws) (get (funcall active-ws) :isGit))
+                         (str "Git · " (or (get (funcall active-ws) :branch) "main"))
+                         "办公文件夹")}
+                    </div>
+                  </div>
+                  <Icon name="chevron-right" size={13} class="text-v2-text-text-faint" />
+                </button>
+              </div>
+
+              <div class="hacos-sidebar-toolbar">
+                <div class="hacos-sidebar-search-wrap">
+                  <Icon name="search" size={12} class="text-v2-text-text-faint shrink-0" />
+                  <input
+                    type="text"
+                    data-testid="sidebar-session-search"
+                    value={(funcall sidebar-query)}
+                    placeholder="筛选会话..."
+                    class="hacos-sidebar-search-input"
+                    onInput={(lambda (ev) (funcall set-sidebar-query (get (get ev :target) :value)))}
+                  />
+                </div>
                 <button
                   type="button"
                   data-action="sidebar-new-session"
-                  class="hacos-btn hacos-btn-ghost hacos-btn-xs"
+                  title="新建会话"
+                  class="hacos-btn hacos-btn-primary hacos-btn-xs shrink-0"
                   onClick={(lambda (_ev) (js-call router :navigate "/new"))}
                 >+ 新建</button>
               </div>
-              <VirtualList
-                items={sessions}
-                estimateSize={40}
-                viewportHeight={360}
-                class="hacos-sidebar-sessions"
-                renderItem={(lambda (s _i)
-                              <button
-                                type="button"
-                                data-sidebar-session={(get s :id)}
-                                class={(if (= (get s :id) (funcall (get store :activeSessionId))) "hacos-tree-row hacos-tree-row-selected" "hacos-tree-row")}
-                                onClick={(lambda (_ev)
-                                            (js-call store :setActiveSessionId (get s :id))
-                                            (js-call router :navigate (str "/sessions/" (get s :id))))}
-                              >
-                                <Icon name="chat" size={13} />
-                                <span class="truncate">{(get s :title)}</span>
-                              </button>)}
-              />
+
+              <div class="hacos-sidebar-section-label">
+                <span>会话列表</span>
+                <span class="tabular-nums opacity-75">{(js-length (funcall filtered-sessions))}</span>
+              </div>
+
+              <div class="flex-1 min-h-0 overflow-y-auto px-1.5 pb-2">
+                <VirtualList
+                  items={filtered-sessions}
+                  estimateSize={54}
+                  viewportHeight={440}
+                  class="hacos-sidebar-sessions"
+                  renderItem={(lambda (s _i)
+                                (let ((is-active (= (get s :id) (funcall (get store :activeSessionId)))))
+                                  <button
+                                    type="button"
+                                    data-sidebar-session={(get s :id)}
+                                    class={(if is-active "hacos-tree-row hacos-tree-row-selected hacos-sidebar-session-card" "hacos-tree-row hacos-sidebar-session-card")}
+                                    onClick={(lambda (_ev)
+                                                (js-call store :setActiveSessionId (get s :id))
+                                                (js-call router :navigate (str "/sessions/" (get s :id))))}
+                                  >
+                                    <span class="hacos-sidebar-session-icon">
+                                      <Icon name="chat" size={13} />
+                                    </span>
+                                    <div class="min-w-0 flex-1">
+                                      <div class="flex items-center justify-between gap-1.5">
+                                        <span class="truncate text-[12.5px] font-medium text-v2-text-text-base">{(get s :title)}</span>
+                                        <span class="shrink-0 text-[10px] text-v2-text-text-faint">{(or (get s :updatedAt) "")}</span>
+                                      </div>
+                                      <div class="truncate text-[11px] text-v2-text-text-muted mt-0.5">
+                                        {(str (or (get s :role) "engineer") " · " (or (get s :model) "claude-sonnet"))}
+                                      </div>
+                                    </div>
+                                  </button>))}
+                />
+              </div>
+
+              <div class="hacos-sidebar-footer">
+                <button
+                  type="button"
+                  class="hacos-sidebar-foot-btn"
+                  onClick={(lambda (_ev) (js-call router :navigate "/workspaces"))}
+                >
+                  <Icon name="folder" size={13} />
+                  <span>工作区</span>
+                </button>
+                <button
+                  type="button"
+                  class="hacos-sidebar-foot-btn"
+                  onClick={(lambda (_ev) (js-call router :navigate "/providers"))}
+                >
+                  <Icon name="cpu" size={13} />
+                  <span>模型</span>
+                </button>
+                <button
+                  type="button"
+                  class="hacos-sidebar-foot-btn"
+                  onClick={(lambda (_ev) (js-call router :navigate "/settings"))}
+                >
+                  <Icon name="settings" size={13} />
+                  <span>设置</span>
+                </button>
+              </div>
             </aside>
           </Show>
 
-          <main data-pane="center" class="hacos-center-pane">
+          <main
+            data-pane="center"
+            class={(if (funcall is-flush-route) "hacos-center-pane hacos-center-pane-flush" "hacos-center-pane")}
+          >
             {(get props :children)}
           </main>
 

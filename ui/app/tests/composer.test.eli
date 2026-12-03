@@ -42,6 +42,11 @@
           (let ((mention-btn (js-call el :querySelector "[data-mention-item=\"README.md\"]")))
             (funcall assert-true (not (nullish? mention-btn)) "@ mention showed README.md")
             (js-call mention-btn :click))
+          ;; Quick model pill updates model reactively
+          (let ((opus-pill (js-call el :querySelector "[data-model-pill=\"claude-opus\"]")))
+            (funcall assert-true (not (nullish? opus-pill)) "quick model pill rendered")
+            (js-call opus-pill :click)
+            (funcall assert-eq (funcall (get store :model)) "claude-opus" "quick model pill updated store model"))
           ;; Role / Mode / Model
           (put role-sel :value "reviewer")
           (js-call role-sel :dispatchEvent (new globalThis/Event "change" (js-object :bubbles t)))
